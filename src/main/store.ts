@@ -54,3 +54,7 @@ export async function saveConfig(config: AppConfig): Promise<AppConfig> {
   await fs.writeFile(configPath(), JSON.stringify(config, null, 2));
   return config;
 }
+
+export function appDataPath(...parts: string[]): string {
+  return path.join(app.getPath("userData"), ...parts);
+}

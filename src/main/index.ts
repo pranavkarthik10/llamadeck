@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Tray } from "electron";
 import { is } from "@electron-toolkit/utils";
 import path from "node:path";
+import { detectPlatformDefaults, downloadAndInstallBuild } from "./builds";
 import { scanModelFolders } from "./models";
 import { getReleases } from "./releases";
 import { Runner } from "./runner";
@@ -82,7 +83,8 @@ function wireIpc(): void {
     config,
     activeRun: runner.activeRun,
     telemetry: await readTelemetry(),
-    logs
+    logs,
+    platform: detectPlatformDefaults()
   }));
 
   ipcMain.handle("save-config", async (_event, nextConfig: AppConfig) => {
@@ -113,6 +115,11 @@ function wireIpc(): void {
   ipcMain.handle("get-releases", async (_event, sourceId?: string) => {
     const source = config.releaseSources.find((item) => item.id === sourceId) ?? config.releaseSources[0];
     return getReleases(source);
+  });
+  ipcMain.handle("download-build", async (_event, release, assetName: string, deleteOlder: boolean) => {
+    config = await downloadAndInstallBuild(config, release, assetName, deleteOlder);
+    await saveConfig(config);
+    return config;
   });
 }
 

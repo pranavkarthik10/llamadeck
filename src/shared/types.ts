@@ -93,6 +93,11 @@ export type AppSnapshot = {
   activeRun: RunSession;
   telemetry: TelemetrySnapshot;
   logs: string[];
+  platform: {
+    os: NodeJS.Platform;
+    defaultAccelerator: Accelerator;
+    defaultAssetSearch: string;
+  };
 };
 
 export type LlamaDeckApi = {
@@ -105,6 +110,7 @@ export type LlamaDeckApi = {
   startRun: (buildId: string, modelId: string | undefined, presetId: string) => Promise<RunSession>;
   stopRun: () => Promise<RunSession>;
   getReleases: (sourceId?: string) => Promise<GithubRelease[]>;
+  downloadBuild: (release: GithubRelease, assetName: string, deleteOlder: boolean) => Promise<AppConfig>;
   onLog: (callback: (line: string) => void) => () => void;
   onRunChanged: (callback: (run: RunSession) => void) => () => void;
 };
