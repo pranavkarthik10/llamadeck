@@ -202,6 +202,12 @@ function BuildsTab(props: {
     const builds = config.builds.filter((item) => item.id !== selected.id);
     onConfig({ ...config, builds, selectedBuildId: builds[0]?.id });
   };
+  const addBuildFromDirectory = async (): Promise<void> => {
+    const directory = await api.chooseDirectory();
+    if (!directory) return;
+    const build = newBuild(directory);
+    onConfig({ ...config, builds: [...config.builds, build], selectedBuildId: build.id });
+  };
 
   const selectedRelease = releases.find((item) => item.id === selectedReleaseId) ?? releases[0];
   const sortedAssets = [...(selectedRelease?.assets ?? [])].sort((a, b) => scoreAsset(b.name, snapshot.platform.defaultAssetSearch) - scoreAsset(a.name, snapshot.platform.defaultAssetSearch));
@@ -226,14 +232,7 @@ function BuildsTab(props: {
 
   return (
     <section>
-      <Header title="Builds" actionLabel="Add build" onAction={() => {
-          const build = newBuild();
-          onConfig({ ...config, builds: [...config.builds, build], selectedBuildId: build.id });
-        }}
-        secondaryActionLabel="Delete"
-        onSecondaryAction={deleteSelected}
-        secondaryDisabled={!selected}
-      />
+      <Header title="Builds" actionLabel="Add build" onAction={addBuildFromDirectory} />
       <Panel>
         <div className="releaseHeader">
           <div>
@@ -278,11 +277,15 @@ function BuildsTab(props: {
       </Panel>
       <div className="split">
         <List items={config.builds} selectedId={selected?.id} label={(item) => item.name} onSelect={(id) => onConfig({ ...config, selectedBuildId: id })} />
-        {selected && (
+        {selected ? (
           <Panel>
+            <div className="cardHeader">
+              <h2>Selected build</h2>
+              <button className="dangerButton" onClick={deleteSelected}><Trash2 size={15} /> Delete build</button>
+            </div>
             <Field label="Name"><input value={selected.name} onChange={(event) => update({ ...selected, name: event.target.value })} /></Field>
             <Field label="Directory">
-              <PathInput value={selected.directory} onChange={(directory) => update({ ...selected, directory })} />
+              <PathInput value={selected.directory} onChange={(directory) => update({ ...selected, ...pathsForBuildDirectory(directory) })} />
             </Field>
             <Field label="Version"><input value={selected.version ?? ""} onChange={(event) => update({ ...selected, version: event.target.value })} /></Field>
             <Field label="Accelerator">
@@ -290,6 +293,13 @@ function BuildsTab(props: {
                 {["unknown", "cpu", "cuda", "vulkan", "metal", "rocm"].map((item) => <option key={item}>{item}</option>)}
               </select>
             </Field>
+          </Panel>
+        ) : (
+          <Panel>
+            <div className="emptyState">
+              <h2>No build selected</h2>
+              <p>Add a local llama.cpp folder or download a release above.</p>
+            </div>
           </Panel>
         )}
       </div>
@@ -360,14 +370,15 @@ function PresetsTab({ config, onConfig }: { config: AppConfig; onConfig: (config
           const preset = newPreset();
           onConfig({ ...config, presets: [...config.presets, preset], selectedPresetId: preset.id });
         }}
-        secondaryActionLabel="Delete"
-        onSecondaryAction={deleteSelected}
-        secondaryDisabled={!selected}
       />
       <div className="split">
         <List items={config.presets} selectedId={selected?.id} label={(item) => item.name} onSelect={(id) => onConfig({ ...config, selectedPresetId: id })} />
-        {selected && (
+        {selected ? (
           <Panel>
+            <div className="cardHeader">
+              <h2>Selected preset</h2>
+              <button className="dangerButton" onClick={deleteSelected}><Trash2 size={15} /> Delete preset</button>
+            </div>
             <Field label="Name"><input value={selected.name} onChange={(event) => update({ ...selected, name: event.target.value })} /></Field>
             <Field label="Runtime">
               <select value={selected.runtime} onChange={(event) => update({ ...selected, runtime: event.target.value as LaunchPreset["runtime"] })}>
@@ -384,6 +395,13 @@ function PresetsTab({ config, onConfig }: { config: AppConfig; onConfig: (config
             ))}
             <div className="row">
               <button onClick={() => api.copyText(argsText)}><Copy size={15} /> Copy preset args</button>
+            </div>
+          </Panel>
+        ) : (
+          <Panel>
+            <div className="emptyState">
+              <h2>No preset selected</h2>
+              <p>Create a preset to define toggleable llama.cpp arguments.</p>
             </div>
           </Panel>
         )}
@@ -447,32 +465,15 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   return <label className="field"><span>{label}</span>{children}</label>;
 }
 
-function Header({
-  title,
-  actionLabel,
-  onAction,
-  secondaryActionLabel,
-  onSecondaryAction,
-  secondaryDisabled
-}: {
+function Header({ title, actionLabel, onAction }: {
   title: string;
   actionLabel: string;
   onAction: () => void;
-  secondaryActionLabel?: string;
-  onSecondaryAction?: () => void;
-  secondaryDisabled?: boolean;
 }): React.ReactElement {
   return (
     <div className="header">
       <h1>{title}</h1>
-      <div className="row">
-        {onSecondaryAction && (
-          <button className="dangerButton" disabled={secondaryDisabled} onClick={onSecondaryAction}>
-            <Trash2 size={15} /> {secondaryActionLabel}
-          </button>
-        )}
-        <button onClick={onAction}><Plus size={15} /> {actionLabel}</button>
-      </div>
+      <button onClick={onAction}><Plus size={15} /> {actionLabel}</button>
     </div>
   );
 }
@@ -493,8 +494,14 @@ function Metric({ label, value }: { label: string; value: string }): React.React
   return <div className="metric"><span>{label}</span><strong>{value}</strong></div>;
 }
 
-function newBuild(): LlamaBuild {
-  return { id: crypto.randomUUID(), name: "Local llama.cpp", source: "manual", accelerator: "unknown", directory: "" };
+function newBuild(directory = ""): LlamaBuild {
+  return {
+    id: crypto.randomUUID(),
+    name: directory ? folderName(directory) : "Local llama.cpp",
+    source: "manual",
+    accelerator: "unknown",
+    ...pathsForBuildDirectory(directory)
+  };
 }
 
 function newPreset(): LaunchPreset {
@@ -521,6 +528,21 @@ function platformName(platform: NodeJS.Platform): string {
   if (platform === "darwin") return "macOS";
   if (platform === "linux") return "Linux";
   return platform;
+}
+
+function pathsForBuildDirectory(directory: string): Pick<LlamaBuild, "directory" | "serverPath" | "cliPath"> {
+  const sep = directory.includes("\\") ? "\\" : "/";
+  const serverExe = navigator.userAgent.includes("Windows") ? "llama-server.exe" : "llama-server";
+  const cliExe = navigator.userAgent.includes("Windows") ? "llama-cli.exe" : "llama-cli";
+  return {
+    directory,
+    serverPath: directory ? `${directory}${sep}${serverExe}` : undefined,
+    cliPath: directory ? `${directory}${sep}${cliExe}` : undefined
+  };
+}
+
+function folderName(directory: string): string {
+  return directory.split(/[\\/]/).filter(Boolean).pop() || "Local llama.cpp";
 }
 
 function createBrowserPreviewApi(): Window["llamaDeck"] {
