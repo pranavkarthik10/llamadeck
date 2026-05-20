@@ -1,0 +1,56 @@
+import { app } from "electron";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { nanoid } from "nanoid";
+import type { AppConfig, LaunchPreset } from "../shared/types";
+
+const configPath = () => path.join(app.getPath("userData"), "config.json");
+
+const defaultPreset = (): LaunchPreset => ({
+  id: nanoid(),
+  name: "Server: OpenAI compatible",
+  runtime: "server",
+  args: [
+    { id: nanoid(), enabled: true, label: "Host", value: "--host 127.0.0.1" },
+    { id: nanoid(), enabled: true, label: "Port", value: "--port 8080" },
+    { id: nanoid(), enabled: true, label: "Context", value: "-c 8192" },
+    { id: nanoid(), enabled: true, label: "GPU layers", value: "-ngl 999" },
+    { id: nanoid(), enabled: true, label: "Flash attention", value: "-fa" }
+  ]
+});
+
+export function createDefaultConfig(): AppConfig {
+  const preset = defaultPreset();
+  return {
+    builds: [],
+    modelFolders: [],
+    models: [],
+    presets: [preset],
+    releaseSources: [
+      {
+        id: "llamacpp",
+        name: "llama.cpp official",
+        kind: "github",
+        url: "https://api.github.com/repos/ggml-org/llama.cpp/releases"
+      }
+    ],
+    selectedPresetId: preset.id
+  };
+}
+
+export async function loadConfig(): Promise<AppConfig> {
+  try {
+    const raw = await fs.readFile(configPath(), "utf8");
+    return { ...createDefaultConfig(), ...JSON.parse(raw) } as AppConfig;
+  } catch {
+    const config = createDefaultConfig();
+    await saveConfig(config);
+    return config;
+  }
+}
+
+export async function saveConfig(config: AppConfig): Promise<AppConfig> {
+  await fs.mkdir(app.getPath("userData"), { recursive: true });
+  await fs.writeFile(configPath(), JSON.stringify(config, null, 2));
+  return config;
+}
