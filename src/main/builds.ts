@@ -37,6 +37,22 @@ export function scoreAssetForCurrentPlatform(name: string): number {
   return score;
 }
 
+export function bestAssetNameForTarget(release: GithubRelease, target: string): string | undefined {
+  return [...release.assets]
+    .filter((asset) => asset.name.toLowerCase().endsWith(".zip"))
+    .sort((a, b) => scoreAssetForTarget(b.name, target) - scoreAssetForTarget(a.name, target))[0]?.name;
+}
+
+function scoreAssetForTarget(name: string, target: string): number {
+  const lower = name.toLowerCase();
+  let score = target.toLowerCase().split(/\s+/).reduce((total, word) => total + (lower.includes(word) ? 10 : 0), 0);
+  if (lower.startsWith("llama")) score += 100;
+  if (lower.startsWith("cudart")) score -= 1000;
+  if (lower.includes("server")) score += 5;
+  if (lower.endsWith(".zip")) score += 1;
+  return score;
+}
+
 export async function downloadAndInstallBuild(config: AppConfig, release: GithubRelease, assetName: string, deleteOlder: boolean): Promise<AppConfig> {
   const asset = release.assets.find((item) => item.name === assetName);
   if (!asset) throw new Error("Select a release asset first.");

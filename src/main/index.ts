@@ -5,6 +5,7 @@ import path from "node:path";
 import { detectPlatformDefaults, downloadAndInstallBuild } from "./builds";
 import { scanModelFolders } from "./models";
 import { getReleases } from "./releases";
+import { checkAndInstallMainUpdate, MAIN_UPDATE_CHECK_INTERVAL_MS } from "./mainUpdater";
 import { Runner } from "./runner";
 import { loadConfig, saveConfig } from "./store";
 import { readTelemetry } from "./telemetry";
@@ -14,6 +15,8 @@ let mainWindow: BrowserWindow | undefined;
 let tray: Tray | undefined;
 let config: AppConfig;
 let isQuitting = false;
+let mainUpdateTimer: NodeJS.Timeout | undefined;
+let mainUpdateCheckInFlight = false;
 const runner = new Runner();
 const logs: string[] = [];
 
@@ -24,6 +27,7 @@ function createWindow(): void {
     minWidth: 980,
     minHeight: 620,
     title: "LlamaDeck",
+    icon: appIconPath(),
     show: false,
     backgroundColor: "#242321",
     webPreferences: {
@@ -56,9 +60,7 @@ function createWindow(): void {
 }
 
 function createTray(): void {
-  const icon = nativeImage.createFromDataURL(
-    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAJklEQVR4AWP4z8Dwn4ECwESJ5lEDRg0YgWgGohmIZiA1gCIAAHBfAxFJiR7QAAAAAElFTkSuQmCC"
-  );
+  const icon = nativeImage.createFromPath(appIconPath()).resize({ width: 16, height: 16 });
   tray = new Tray(icon);
   tray.setToolTip("LlamaDeck");
   tray.setContextMenu(
@@ -79,6 +81,55 @@ function createTray(): void {
   tray.on("click", () => mainWindow?.show());
 }
 
+function logLine(line: string): void {
+  const entry = `[${new Date().toLocaleTimeString()}] ${line}\n`;
+  logs.push(entry);
+  if (logs.length > 400) logs.splice(0, logs.length - 400);
+  mainWindow?.webContents.send("log", entry);
+}
+
+async function runMainUpdateCheck(reason: "manual" | "scheduled"): Promise<AppConfig> {
+  if (mainUpdateCheckInFlight) return config;
+  mainUpdateCheckInFlight = true;
+  try {
+    logLine(`Checking Main build updates (${reason})...`);
+    config = await checkAndInstallMainUpdate(config);
+    await saveConfig(config);
+    if (config.lastMainUpdateStatus) logLine(config.lastMainUpdateStatus);
+    return config;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const status = `Update check failed: ${message}`;
+    config = {
+      ...config,
+      lastMainUpdateCheckAt: new Date().toISOString(),
+      lastMainUpdateStatus: status
+    };
+    await saveConfig(config);
+    logLine(status);
+    return config;
+  } finally {
+    mainUpdateCheckInFlight = false;
+  }
+}
+
+function scheduleMainUpdateChecks(): void {
+  if (mainUpdateTimer) clearInterval(mainUpdateTimer);
+  mainUpdateTimer = setInterval(() => {
+    if (config.autoInstallMainUpdates) void runMainUpdateCheck("scheduled");
+  }, MAIN_UPDATE_CHECK_INTERVAL_MS);
+
+  if (config.autoInstallMainUpdates) {
+    void runMainUpdateCheck("scheduled");
+  }
+}
+
+function appIconPath(): string {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, "icon.png")
+    : path.join(__dirname, "../../build/icon.png");
+}
+
 function wireIpc(): void {
   ipcMain.handle("get-snapshot", async () => ({
     config,
@@ -90,6 +141,7 @@ function wireIpc(): void {
 
   ipcMain.handle("save-config", async (_event, nextConfig: AppConfig) => {
     config = await saveConfig(nextConfig);
+    scheduleMainUpdateChecks();
     return config;
   });
 
@@ -122,6 +174,7 @@ function wireIpc(): void {
     await saveConfig(config);
     return config;
   });
+  ipcMain.handle("check-main-update", async () => runMainUpdateCheck("manual"));
   ipcMain.handle("open-external", async (_event, url: string) => {
     await shell.openExternal(url);
   });
@@ -153,6 +206,7 @@ app.whenReady().then(async () => {
   wireIpc();
   createWindow();
   createTray();
+  scheduleMainUpdateChecks();
 });
 
 app.on("window-all-closed", () => {

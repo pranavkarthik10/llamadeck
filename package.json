@@ -35,9 +35,16 @@
   "build": {
     "appId": "dev.llamadeck.app",
     "productName": "LlamaDeck",
+    "icon": "build/icon",
     "directories": {
       "output": "release"
     },
+    "extraResources": [
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      }
+    ],
     "files": [
       "dist/**/*",
       "dist-electron/**/*"

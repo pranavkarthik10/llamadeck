@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="LlamaDeck app icon">
+  <defs>
+    <linearGradient id="base" x1="144" y1="112" x2="880" y2="912" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#34312b"/>
+      <stop offset="1" stop-color="#1f1e1b"/>
+    </linearGradient>
+    <linearGradient id="deck" x1="252" y1="574" x2="782" y2="838" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f0b84b"/>
+      <stop offset="1" stop-color="#d8a63f"/>
+    </linearGradient>
+    <filter id="shadow" x="-18%" y="-18%" width="136%" height="136%">
+      <feDropShadow dx="0" dy="24" stdDeviation="28" flood-color="#000000" flood-opacity=".36"/>
+    </filter>
+  </defs>
+
+  <rect width="1024" height="1024" rx="224" fill="url(#base)"/>
+
+  <g filter="url(#shadow)">
+    <path d="M260 702c0-36 26-67 62-74l408-72c45-8 86 27 86 73v30c0 36-26 67-62 74l-408 72c-45 8-86-27-86-73v-30Z" fill="#d8a63f"/>
+    <path d="M226 628c0-36 26-67 62-74l464-82c45-8 86 27 86 73v30c0 36-26 67-62 74l-464 82c-45 8-86-27-86-73v-30Z" fill="#f5f1ea"/>
+    <path d="M226 548c0-36 26-67 62-74l464-82c45-8 86 27 86 73v30c0 36-26 67-62 74l-464 82c-45 8-86-27-86-73v-30Z" fill="#2c2b28"/>
+    <path d="M315 576 744 500" stroke="#5b564e" stroke-width="44" stroke-linecap="round"/>
+  </g>
+
+  <path d="M394 242c8-35 58-36 67-1l36 141 106-166c18-28 62-15 62 18v209c0 21 17 38 38 38h40c61 0 111 50 111 111v18c0 54-44 98-98 98H578l-70 75-54-75h-28c-80 0-145-65-145-145v-55c0-40 14-78 39-109l48-59 26-98Z" fill="#f5f1ea"/>
+  <path d="M498 382 604 216c18-28 62-15 62 18v209c0 21 17 38 38 38h40c61 0 111 50 111 111v18c0 54-44 98-98 98H579l-70 75-54-75h-29c-31 0-60-10-84-27h340c38 0 69-31 69-69v-16c0-42-34-76-76-76h-55c-33 0-60-27-60-60V337l-62 98c-17 27-58 19-66-12l-26-104-13 48c-3 10-8 19-15 27l-43 53c-18 22-28 50-28 79v41c0 29 10 56 27 77-34-26-56-67-56-113v-23c0-40 14-78 39-109l48-59 26-98c8-35 58-36 67-1l39 141Z" fill="#ece5d8"/>
+  <circle cx="676" cy="566" r="31" fill="#2c2b28"/>
+  <path d="M551 635h166" stroke="#2c2b28" stroke-width="48" stroke-linecap="round"/>
+  <path d="M330 780h322c29 0 53 24 53 53s-24 53-53 53H330c-29 0-53-24-53-53s24-53 53-53Z" fill="url(#deck)"/>
+</svg>

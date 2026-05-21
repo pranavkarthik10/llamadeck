@@ -58,6 +58,10 @@ export type AppConfig = {
   models: ModelRef[];
   presets: LaunchPreset[];
   releaseSources: ReleaseSource[];
+  defaultBuildTarget: string;
+  autoInstallMainUpdates: boolean;
+  lastMainUpdateCheckAt?: string;
+  lastMainUpdateStatus?: string;
   selectedBuildId?: string;
   selectedModelId?: string;
   selectedPresetId?: string;
@@ -112,6 +116,7 @@ export type LlamaDeckApi = {
   stopRun: () => Promise<RunSession>;
   getReleases: (sourceId?: string) => Promise<GithubRelease[]>;
   downloadBuild: (release: GithubRelease, assetName: string, deleteOlder: boolean) => Promise<AppConfig>;
+  checkMainUpdate: () => Promise<AppConfig>;
   openExternal: (url: string) => Promise<void>;
   exportConfig: () => Promise<string | undefined>;
   importConfig: () => Promise<AppConfig | undefined>;

@@ -12,6 +12,7 @@ const api: LlamaDeckApi = {
   stopRun: () => ipcRenderer.invoke("stop-run"),
   getReleases: (sourceId) => ipcRenderer.invoke("get-releases", sourceId),
   downloadBuild: (release, assetName, deleteOlder) => ipcRenderer.invoke("download-build", release, assetName, deleteOlder),
+  checkMainUpdate: () => ipcRenderer.invoke("check-main-update"),
   openExternal: (url) => ipcRenderer.invoke("open-external", url),
   exportConfig: () => ipcRenderer.invoke("export-config"),
   importConfig: () => ipcRenderer.invoke("import-config"),

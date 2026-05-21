@@ -34,6 +34,8 @@ export function createDefaultConfig(): AppConfig {
         url: "https://api.github.com/repos/ggml-org/llama.cpp/releases"
       }
     ],
+    defaultBuildTarget: defaultBuildTarget(),
+    autoInstallMainUpdates: false,
     selectedPresetId: preset.id
   };
 }
@@ -43,6 +45,8 @@ export async function loadConfig(): Promise<AppConfig> {
     const raw = await fs.readFile(configPath(), "utf8");
     const config = { ...createDefaultConfig(), ...JSON.parse(raw) } as AppConfig;
     config.builds = config.builds.map((build) => ({ ...build, updatePolicy: build.updatePolicy ?? "pinned" }));
+    config.defaultBuildTarget = config.defaultBuildTarget || defaultBuildTarget();
+    config.autoInstallMainUpdates = Boolean(config.autoInstallMainUpdates);
     return config;
   } catch {
     const config = createDefaultConfig();
@@ -59,4 +63,10 @@ export async function saveConfig(config: AppConfig): Promise<AppConfig> {
 
 export function appDataPath(...parts: string[]): string {
   return path.join(app.getPath("userData"), ...parts);
+}
+
+function defaultBuildTarget(): string {
+  if (process.platform === "darwin") return "macos metal arm64";
+  if (process.platform === "linux") return "linux cuda cu12";
+  return "win cuda cu12";
 }

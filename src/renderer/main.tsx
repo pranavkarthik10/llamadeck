@@ -13,7 +13,7 @@ import type {
 import "./styles.css";
 
 const emptySnapshot: AppSnapshot = {
-  config: { builds: [], modelFolders: [], models: [], presets: [], releaseSources: [], selectedPresetId: undefined },
+  config: { builds: [], modelFolders: [], models: [], presets: [], releaseSources: [], defaultBuildTarget: "win cuda cu12", autoInstallMainUpdates: false, selectedPresetId: undefined },
   activeRun: { id: "none", status: "stopped", command: "" },
   telemetry: { gpuName: "Loading", gpuUsage: "-", vramUsage: "-" },
   logs: [],
@@ -98,7 +98,7 @@ function App(): React.ReactElement {
             onConfig={updateConfig}
           />
         )}
-        {tab === "Builds" && <BuildsTab snapshot={snapshot} releases={releases} setReleases={setReleases} onSnapshot={setSnapshot} onConfig={updateConfig} />}
+        {tab === "Builds" && <BuildsTab snapshot={snapshot} releases={releases} setReleases={setReleases} onSnapshot={setSnapshot} onConfig={updateConfig} onEditTarget={() => setTab("Settings")} />}
         {tab === "Models" && <ModelsTab config={config} onConfig={updateConfig} />}
         {tab === "Presets" && <PresetsTab config={config} onConfig={updateConfig} />}
         {tab === "Settings" && <SettingsTab config={config} onConfig={updateConfig} />}
@@ -201,8 +201,9 @@ function BuildsTab(props: {
   setReleases: (items: GithubRelease[]) => void;
   onSnapshot: React.Dispatch<React.SetStateAction<AppSnapshot>>;
   onConfig: (config: AppConfig) => void;
+  onEditTarget: () => void;
 }): React.ReactElement {
-  const { snapshot, releases, setReleases, onSnapshot, onConfig } = props;
+  const { snapshot, releases, setReleases, onSnapshot, onConfig, onEditTarget } = props;
   const config = snapshot.config;
   const sortedBuilds = sortBuilds(config.builds);
   const selected = config.builds.find((item) => item.id === config.selectedBuildId) ?? sortedBuilds[0];
@@ -216,11 +217,7 @@ function BuildsTab(props: {
   const [sourceUrl, setSourceUrl] = useState("");
   const [sourceKind, setSourceKind] = useState<"github" | "direct">("github");
   const [sourceModalOpen, setSourceModalOpen] = useState(false);
-  const detectedTarget = targetFromSearch(snapshot.platform.defaultAssetSearch);
-  const [targetOs, setTargetOs] = useState(detectedTarget.os);
-  const [targetAccel, setTargetAccel] = useState(detectedTarget.accelerator);
-  const [targetCuda, setTargetCuda] = useState(detectedTarget.cuda);
-  const defaultTarget = targetSearch(targetOs, targetAccel, targetCuda);
+  const defaultTarget = config.defaultBuildTarget || snapshot.platform.defaultAssetSearch;
   const update = (build: LlamaBuild): void =>
     onConfig({ ...config, builds: config.builds.map((item) => (item.id === build.id ? build : item)), selectedBuildId: build.id });
   const deleteSelected = (): void => {
@@ -287,33 +284,11 @@ function BuildsTab(props: {
             </div>
             <div className="targetBox">
               <h2>Default target</h2>
-              <div className="targetGrid">
-                <Field label="Platform">
-                  <select value={targetOs} onChange={(event) => setTargetOs(event.target.value)}>
-                    <option value="win">Windows</option>
-                    <option value="macos">macOS</option>
-                    <option value="linux">Linux</option>
-                  </select>
-                </Field>
-                <Field label="Runtime">
-                  <select value={targetAccel} onChange={(event) => setTargetAccel(event.target.value)}>
-                    <option value="cuda">CUDA</option>
-                    <option value="vulkan">Vulkan</option>
-                    <option value="metal">Metal</option>
-                    <option value="cpu">CPU</option>
-                  </select>
-                </Field>
-                {targetAccel === "cuda" && (
-                  <Field label="CUDA">
-                    <select value={targetCuda} onChange={(event) => setTargetCuda(event.target.value)}>
-                      <option value="cu12">CUDA 12</option>
-                      <option value="cu13">CUDA 13</option>
-                    </select>
-                  </Field>
-                )}
-              </div>
-              <div className="targetSummary">
-                {targetParts(defaultTarget).map((part) => <span key={part}>{part}</span>)}
+              <div className="row between">
+                <div className="targetSummary">
+                  {targetParts(defaultTarget).map((part) => <span key={part}>{part}</span>)}
+                </div>
+                <button onClick={onEditTarget}>Edit in Settings</button>
               </div>
             </div>
             <Field label="Source">
@@ -560,6 +535,14 @@ function SettingsTab(props: { config: AppConfig; onConfig: (config: AppConfig) =
   const { config, onConfig } = props;
   const mainBuild = config.builds.find((build) => build.updatePolicy === "managed-main");
   const [backupStatus, setBackupStatus] = useState("");
+  const detectedTarget = targetFromSearch(config.defaultBuildTarget);
+  const [targetOs, setTargetOs] = useState(detectedTarget.os);
+  const [targetAccel, setTargetAccel] = useState(detectedTarget.accelerator);
+  const [targetCuda, setTargetCuda] = useState(detectedTarget.cuda);
+  const defaultTarget = targetSearch(targetOs, targetAccel, targetCuda);
+  useEffect(() => {
+    onConfig({ ...config, defaultBuildTarget: defaultTarget });
+  }, [defaultTarget]);
   const exportConfig = async (): Promise<void> => {
     const filePath = await api.exportConfig();
     if (filePath) setBackupStatus(`Exported to ${filePath}`);
@@ -571,6 +554,10 @@ function SettingsTab(props: { config: AppConfig; onConfig: (config: AppConfig) =
       setBackupStatus("Imported config");
     }
   };
+  const checkMainUpdate = async (): Promise<void> => {
+    const next = await api.checkMainUpdate();
+    onConfig(next);
+  };
   return (
     <section>
       <h1>Settings</h1>
@@ -579,8 +566,50 @@ function SettingsTab(props: { config: AppConfig; onConfig: (config: AppConfig) =
           <h2>Runtime Updates</h2>
           <Metric label="Managed build" value={mainBuild ? buildLabel(mainBuild) : "Not installed"} />
           <Metric label="Pinned builds" value={String(config.builds.filter((build) => build.updatePolicy !== "managed-main").length)} />
+          <Metric label="Last check" value={config.lastMainUpdateCheckAt ? new Date(config.lastMainUpdateCheckAt).toLocaleString() : "Never"} />
           <p className="helperText">Main is the only build slot LlamaDeck will replace during update/install flows. Pinned builds stay untouched.</p>
-          <button disabled><RefreshCcw size={15} /> App update check coming later</button>
+          <label className="checkRow">
+            <input
+              type="checkbox"
+              checked={config.autoInstallMainUpdates}
+              onChange={(event) => onConfig({ ...config, autoInstallMainUpdates: event.target.checked })}
+            />
+            Auto-install Main updates in the tray
+          </label>
+          <button onClick={checkMainUpdate}><RefreshCcw size={15} /> Check Main now</button>
+          {config.lastMainUpdateStatus && <p className="helperText">{config.lastMainUpdateStatus}</p>}
+        </Panel>
+        <Panel>
+          <h2>Default Target</h2>
+          <div className="targetGrid">
+            <Field label="Platform">
+              <select value={targetOs} onChange={(event) => setTargetOs(event.target.value)}>
+                <option value="win">Windows</option>
+                <option value="macos">macOS</option>
+                <option value="linux">Linux</option>
+              </select>
+            </Field>
+            <Field label="Runtime">
+              <select value={targetAccel} onChange={(event) => setTargetAccel(event.target.value)}>
+                <option value="cuda">CUDA</option>
+                <option value="vulkan">Vulkan</option>
+                <option value="metal">Metal</option>
+                <option value="cpu">CPU</option>
+              </select>
+            </Field>
+            {targetAccel === "cuda" && (
+              <Field label="CUDA">
+                <select value={targetCuda} onChange={(event) => setTargetCuda(event.target.value)}>
+                  <option value="cu12">CUDA 12</option>
+                  <option value="cu13">CUDA 13</option>
+                </select>
+              </Field>
+            )}
+          </div>
+          <div className="targetSummary">
+            {targetParts(defaultTarget).map((part) => <span key={part}>{part}</span>)}
+          </div>
+          <p className="helperText">Used for manual binary sorting and tray auto-install asset selection.</p>
         </Panel>
         <Panel>
           <h2>Storage</h2>
@@ -801,6 +830,7 @@ function createBrowserPreviewApi(): Window["llamaDeck"] {
     stopRun: async () => ({ id: "preview", status: "stopped", command: "" }),
     getReleases: async () => [],
     downloadBuild: async () => previewConfig,
+    checkMainUpdate: async () => previewConfig,
     openExternal: async (url) => {
       window.open(url, "_blank", "noopener,noreferrer");
     },
