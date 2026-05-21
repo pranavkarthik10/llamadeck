@@ -1,5 +1,6 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Tray } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
 import { is } from "@electron-toolkit/utils";
+import fs from "node:fs/promises";
 import path from "node:path";
 import { detectPlatformDefaults, downloadAndInstallBuild } from "./builds";
 import { scanModelFolders } from "./models";
@@ -121,9 +122,33 @@ function wireIpc(): void {
     await saveConfig(config);
     return config;
   });
+  ipcMain.handle("open-external", async (_event, url: string) => {
+    await shell.openExternal(url);
+  });
+  ipcMain.handle("export-config", async () => {
+    const result = await dialog.showSaveDialog({
+      defaultPath: "llamadeck-config.json",
+      filters: [{ name: "JSON", extensions: ["json"] }]
+    });
+    if (result.canceled || !result.filePath) return undefined;
+    await fs.writeFile(result.filePath, JSON.stringify(config, null, 2));
+    return result.filePath;
+  });
+  ipcMain.handle("import-config", async () => {
+    const result = await dialog.showOpenDialog({
+      properties: ["openFile"],
+      filters: [{ name: "JSON", extensions: ["json"] }]
+    });
+    if (result.canceled || !result.filePaths[0]) return undefined;
+    const raw = await fs.readFile(result.filePaths[0], "utf8");
+    config = JSON.parse(raw) as AppConfig;
+    await saveConfig(config);
+    return config;
+  });
 }
 
 app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null);
   config = await loadConfig();
   wireIpc();
   createWindow();

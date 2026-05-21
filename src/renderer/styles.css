@@ -12,6 +12,7 @@ button, input, select, textarea { font: inherit; }
 .app {
   display: grid;
   grid-template-columns: 188px 1fr;
+  grid-template-rows: minmax(0, 1fr) 38px;
   height: 100vh;
   background: #242321;
 }
@@ -22,10 +23,11 @@ button, input, select, textarea { font: inherit; }
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-height: 0;
 }
 
 .brand {
-  color: #f1b3ce;
+  color: #f0b84b;
   font-size: 28px;
   font-weight: 800;
   margin: 8px 6px 18px;
@@ -53,7 +55,7 @@ button, input, select, textarea { font: inherit; }
 }
 
 .nav.active, button:hover, .list button.selected {
-  background: #c86f9b;
+  background: #d8a63f;
   color: #1f1d1a;
 }
 
@@ -62,20 +64,12 @@ button:disabled {
   cursor: default;
 }
 
-.sidebarFoot {
-  margin-top: auto;
-  color: #aaa49a;
-  font-size: 12px;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
 .dot {
   width: 8px;
   height: 8px;
   border-radius: 99px;
   background: #77736b;
+  flex: 0 0 auto;
 }
 
 .dot.live { background: #25d66f; }
@@ -83,6 +77,37 @@ button:disabled {
 .content {
   padding: 24px 28px 32px;
   overflow: auto;
+  min-height: 0;
+}
+
+.statusBar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 38px;
+  padding: 0 18px 0 14px;
+  background: #2b2a27;
+  border-top: 1px solid #42403b;
+  color: #c8c2b8;
+  font-size: 12px;
+}
+
+.statusBrand,
+.updateLink {
+  min-height: 26px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: #d8d2c8;
+  border-radius: 4px;
+  gap: 7px;
+}
+
+.statusBrand:hover,
+.updateLink:hover {
+  background: #383631;
+  color: #f5f1ea;
 }
 
 h1 {
@@ -154,6 +179,17 @@ textarea.mono, .logs {
   white-space: pre-wrap;
 }
 
+.commandDetails {
+  margin-top: 12px;
+}
+
+.commandDetails summary {
+  cursor: pointer;
+  color: #aaa49a;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
 .row, .header {
   display: flex;
   gap: 8px;
@@ -174,7 +210,7 @@ textarea.mono, .logs {
 
 .list {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   max-height: calc(100vh - 190px);
   overflow-y: auto;
   padding-right: 4px;
@@ -184,9 +220,9 @@ textarea.mono, .logs {
 .list button {
   justify-content: flex-start;
   width: 100%;
-  min-height: 30px;
-  height: 30px;
-  padding: 4px 10px;
+  min-height: 38px;
+  height: 38px;
+  padding: 7px 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -200,7 +236,7 @@ textarea.mono, .logs {
 
 .argRow {
   display: grid;
-  grid-template-columns: 28px 150px minmax(0, 1fr);
+  grid-template-columns: 28px minmax(0, 1fr) 32px;
   gap: 8px;
   margin-bottom: 8px;
   align-items: center;
@@ -244,7 +280,7 @@ th {
 }
 
 tr.selected td {
-  background: #4a3941;
+  background: #4a402a;
 }
 
 .checkRow {
@@ -281,6 +317,152 @@ tr.selected td {
   grid-template-columns: 1fr 1.6fr;
   gap: 14px;
   margin-top: 14px;
+}
+
+.settingsGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.downloadPanel {
+  padding: 14px 18px;
+}
+
+.accordionToggle {
+  width: 100%;
+  justify-content: flex-start;
+  background: transparent;
+  border-color: transparent;
+  padding-left: 0;
+  font-weight: 700;
+}
+
+.accordionToggle:hover {
+  background: transparent;
+  color: #f5f1ea;
+}
+
+.chevron {
+  transition: transform .14s ease;
+}
+
+.chevron.open {
+  transform: rotate(180deg);
+}
+
+.helperText {
+  color: #aaa49a;
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.targetSummary {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 4px 0 0;
+}
+
+.targetSummary span {
+  border: 1px solid #514d46;
+  background: #252421;
+  color: #d8d2c8;
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.targetBox {
+  border: 1px solid #42403b;
+  border-radius: 6px;
+  padding: 12px;
+  margin-bottom: 14px;
+}
+
+.targetBox h2 {
+  margin-top: 0;
+}
+
+.targetGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.accordionBody {
+  border-top: 1px solid #42403b;
+  margin-top: 14px;
+  padding-top: 16px;
+}
+
+.importBox {
+  border-top: 1px solid #42403b;
+  margin-top: 16px;
+  padding-top: 14px;
+}
+
+.importBox summary {
+  cursor: pointer;
+  color: #aaa49a;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+
+.argHelp {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.argHelp button {
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.releaseFooter {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.iconButton {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  justify-content: center;
+}
+
+.rightCell {
+  text-align: right;
+  width: 42px;
+}
+
+.inlineNotice {
+  color: #aaa49a;
+  font-size: 13px;
+  margin: -4px 0 12px;
+}
+
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, .42);
+  z-index: 10;
+}
+
+.modal {
+  width: min(560px, calc(100vw - 48px));
+  background: #2c2b28;
+  border: 1px solid #514d46;
+  border-radius: 7px;
+  padding: 18px;
 }
 
 .cardHeader {

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Copy, FolderOpen, Play, Plus, RefreshCcw, Square, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, ExternalLink, FolderOpen, Play, Plus, RefreshCcw, Save, Square, Trash2, X } from "lucide-react";
 import type {
   AppConfig,
   AppSnapshot,
@@ -21,6 +21,7 @@ const emptySnapshot: AppSnapshot = {
 };
 
 const api = window.llamaDeck ?? createBrowserPreviewApi();
+const appVersion = "v0.1.0";
 
 function App(): React.ReactElement {
   const [snapshot, setSnapshot] = useState<AppSnapshot>(emptySnapshot);
@@ -39,6 +40,14 @@ function App(): React.ReactElement {
   }, []);
 
   useEffect(() => api.onRunChanged((activeRun) => setSnapshot((current) => ({ ...current, activeRun }))), []);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      api.getSnapshot().then((next) => {
+        setSnapshot((current) => ({ ...current, activeRun: next.activeRun, telemetry: next.telemetry }));
+      });
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const selectedBuild = config.builds.find((item) => item.id === config.selectedBuildId);
   const selectedModel = config.models.find((item) => item.id === config.selectedModelId);
@@ -69,15 +78,11 @@ function App(): React.ReactElement {
     <div className="app">
       <aside className="sidebar">
         <div className="brand">LlamaDeck</div>
-        {["Run", "Builds", "Models", "Presets", "Updates"].map((item) => (
+        {["Run", "Builds", "Models", "Presets", "Settings"].map((item) => (
           <button key={item} className={tab === item ? "nav active" : "nav"} onClick={() => setTab(item)}>
             {item}
           </button>
         ))}
-        <div className="sidebarFoot">
-          <span className={snapshot.activeRun.status === "running" ? "dot live" : "dot"} />
-          Active run: {snapshot.activeRun.status}
-        </div>
       </aside>
 
       <main className="content">
@@ -96,8 +101,17 @@ function App(): React.ReactElement {
         {tab === "Builds" && <BuildsTab snapshot={snapshot} releases={releases} setReleases={setReleases} onSnapshot={setSnapshot} onConfig={updateConfig} />}
         {tab === "Models" && <ModelsTab config={config} onConfig={updateConfig} />}
         {tab === "Presets" && <PresetsTab config={config} onConfig={updateConfig} />}
-        {tab === "Updates" && <UpdatesTab config={config} releases={releases} setReleases={setReleases} onConfig={updateConfig} />}
+        {tab === "Settings" && <SettingsTab config={config} onConfig={updateConfig} />}
       </main>
+      <footer className="statusBar">
+        <button className="statusBrand" type="button" title={`Process ${titleCase(snapshot.activeRun.status)}`}>
+          <span className={snapshot.activeRun.status === "running" ? "dot live" : "dot"} />
+          {titleCase(snapshot.activeRun.status)}
+        </button>
+        <button className="updateLink" type="button" onClick={() => setTab("Settings")}>
+          Check for updates - {appVersion}
+        </button>
+      </footer>
     </div>
   );
 }
@@ -150,9 +164,6 @@ function RunTab(props: {
                 ))}
               </select>
             </Field>
-            <Field label="Command">
-              <textarea value={command} readOnly rows={4} className="mono" />
-            </Field>
             <div className="row">
               <button disabled={!canRun} onClick={() => api.startRun(config.selectedBuildId!, config.selectedModelId, config.selectedPresetId!)}>
                 <Play size={15} /> Run
@@ -164,12 +175,16 @@ function RunTab(props: {
                 <Copy size={15} /> Copy command
               </button>
             </div>
+            <details className="commandDetails">
+              <summary>Command preview</summary>
+              <textarea value={command} readOnly rows={4} className="mono" />
+            </details>
           </Panel>
           <h2>Logs</h2>
           <pre className="logs">{logs.join("")}</pre>
         </div>
         <Panel>
-          <h2>Telemetry</h2>
+          <h2>Stats</h2>
           <Metric label="Process" value={snapshot.activeRun.status} />
           <Metric label="GPU" value={snapshot.telemetry.gpuName} />
           <Metric label="GPU usage" value={snapshot.telemetry.gpuUsage} />
@@ -189,12 +204,23 @@ function BuildsTab(props: {
 }): React.ReactElement {
   const { snapshot, releases, setReleases, onSnapshot, onConfig } = props;
   const config = snapshot.config;
-  const selected = config.builds.find((item) => item.id === config.selectedBuildId) ?? config.builds[0];
+  const sortedBuilds = sortBuilds(config.builds);
+  const selected = config.builds.find((item) => item.id === config.selectedBuildId) ?? sortedBuilds[0];
   const [selectedReleaseId, setSelectedReleaseId] = useState<number | undefined>();
   const [selectedAssetName, setSelectedAssetName] = useState("");
   const [sourceId, setSourceId] = useState(config.releaseSources[0]?.id ?? "");
   const [deleteOlder, setDeleteOlder] = useState(false);
   const [downloadStatus, setDownloadStatus] = useState("");
+  const [downloadOpen, setDownloadOpen] = useState(false);
+  const [sourceName, setSourceName] = useState("Custom build source");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [sourceKind, setSourceKind] = useState<"github" | "direct">("github");
+  const [sourceModalOpen, setSourceModalOpen] = useState(false);
+  const detectedTarget = targetFromSearch(snapshot.platform.defaultAssetSearch);
+  const [targetOs, setTargetOs] = useState(detectedTarget.os);
+  const [targetAccel, setTargetAccel] = useState(detectedTarget.accelerator);
+  const [targetCuda, setTargetCuda] = useState(detectedTarget.cuda);
+  const defaultTarget = targetSearch(targetOs, targetAccel, targetCuda);
   const update = (build: LlamaBuild): void =>
     onConfig({ ...config, builds: config.builds.map((item) => (item.id === build.id ? build : item)), selectedBuildId: build.id });
   const deleteSelected = (): void => {
@@ -210,14 +236,14 @@ function BuildsTab(props: {
   };
 
   const selectedRelease = releases.find((item) => item.id === selectedReleaseId) ?? releases[0];
-  const sortedAssets = [...(selectedRelease?.assets ?? [])].sort((a, b) => scoreAsset(b.name, snapshot.platform.defaultAssetSearch) - scoreAsset(a.name, snapshot.platform.defaultAssetSearch));
+  const sortedAssets = [...(selectedRelease?.assets ?? [])].sort((a, b) => scoreAsset(b.name, defaultTarget) - scoreAsset(a.name, defaultTarget));
 
   const refreshReleases = async (): Promise<void> => {
     setDownloadStatus("Checking releases...");
     const next = await api.getReleases(sourceId || config.releaseSources[0]?.id);
     setReleases(next);
     setSelectedReleaseId(next[0]?.id);
-    const best = [...(next[0]?.assets ?? [])].sort((a, b) => scoreAsset(b.name, snapshot.platform.defaultAssetSearch) - scoreAsset(a.name, snapshot.platform.defaultAssetSearch))[0];
+    const best = [...(next[0]?.assets ?? [])].sort((a, b) => scoreAsset(b.name, defaultTarget) - scoreAsset(a.name, defaultTarget))[0];
     setSelectedAssetName(best?.name ?? "");
     setDownloadStatus(`${next.length} releases found`);
   };
@@ -229,19 +255,68 @@ function BuildsTab(props: {
     onSnapshot((current) => ({ ...current, config: nextConfig }));
     setDownloadStatus("Build installed");
   };
+  const addSource = (): void => {
+    if (!sourceUrl.trim()) return;
+    const source = { id: crypto.randomUUID(), name: sourceName, kind: sourceKind, url: sourceUrl.trim() };
+    onConfig({ ...config, releaseSources: [...config.releaseSources, source] });
+    setSourceId(source.id);
+    setSourceUrl("");
+    setSourceModalOpen(false);
+  };
 
   return (
     <section>
       <Header title="Builds" actionLabel="Add build" onAction={addBuildFromDirectory} />
-      <Panel>
+      <Panel className="downloadPanel">
+        <button className="accordionToggle" onClick={() => setDownloadOpen((open) => !open)}>
+          <ChevronDown className={downloadOpen ? "chevron open" : "chevron"} size={16} />
+          Download llama.cpp build
+        </button>
+        <p className="helperText">Choose a default target inside the download panel.</p>
+        {downloadOpen && (
+          <div className="accordionBody">
         <div className="releaseHeader">
           <div>
-            <h2>Download llama.cpp</h2>
-            <p>Detected {platformName(snapshot.platform.os)}. Default target: {snapshot.platform.defaultAccelerator}; best match prefers “{snapshot.platform.defaultAssetSearch}”.</p>
+            <h2>Release binary</h2>
+            <p>Use the official llama.cpp source or add a GitHub releases/direct download URL below.</p>
           </div>
-          <button onClick={refreshReleases}><RefreshCcw size={15} /> Check releases</button>
-        </div>
-        <Field label="Source">
+              <div className="row">
+                <button onClick={refreshReleases}><RefreshCcw size={15} /> Refresh source</button>
+                <button onClick={() => setSourceModalOpen(true)}><Plus size={15} /> Add source</button>
+              </div>
+            </div>
+            <div className="targetBox">
+              <h2>Default target</h2>
+              <div className="targetGrid">
+                <Field label="Platform">
+                  <select value={targetOs} onChange={(event) => setTargetOs(event.target.value)}>
+                    <option value="win">Windows</option>
+                    <option value="macos">macOS</option>
+                    <option value="linux">Linux</option>
+                  </select>
+                </Field>
+                <Field label="Runtime">
+                  <select value={targetAccel} onChange={(event) => setTargetAccel(event.target.value)}>
+                    <option value="cuda">CUDA</option>
+                    <option value="vulkan">Vulkan</option>
+                    <option value="metal">Metal</option>
+                    <option value="cpu">CPU</option>
+                  </select>
+                </Field>
+                {targetAccel === "cuda" && (
+                  <Field label="CUDA">
+                    <select value={targetCuda} onChange={(event) => setTargetCuda(event.target.value)}>
+                      <option value="cu12">CUDA 12</option>
+                      <option value="cu13">CUDA 13</option>
+                    </select>
+                  </Field>
+                )}
+              </div>
+              <div className="targetSummary">
+                {targetParts(defaultTarget).map((part) => <span key={part}>{part}</span>)}
+              </div>
+            </div>
+            <Field label="Source">
           <select value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
             {config.releaseSources.map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}
           </select>
@@ -252,46 +327,75 @@ function BuildsTab(props: {
               const id = Number(event.target.value);
               setSelectedReleaseId(id);
               const release = releases.find((item) => item.id === id);
-              const best = [...(release?.assets ?? [])].sort((a, b) => scoreAsset(b.name, snapshot.platform.defaultAssetSearch) - scoreAsset(a.name, snapshot.platform.defaultAssetSearch))[0];
+                  const best = [...(release?.assets ?? [])].sort((a, b) => scoreAsset(b.name, defaultTarget) - scoreAsset(a.name, defaultTarget))[0];
               setSelectedAssetName(best?.name ?? "");
             }}>
               <option value="">No releases loaded</option>
               {releases.map((release) => <option key={release.id} value={release.id}>{release.name} ({release.tagName})</option>)}
             </select>
           </Field>
-          <Field label="Asset">
+          <Field label="Binary">
             <select value={selectedAssetName} onChange={(event) => setSelectedAssetName(event.target.value)}>
-              <option value="">Select asset</option>
+              <option value="">Select binary</option>
               {sortedAssets.map((asset) => <option key={asset.name} value={asset.name}>{asset.name} {asset.size ? `(${formatBytes(asset.size)})` : ""}</option>)}
             </select>
           </Field>
         </div>
         <label className="checkRow">
           <input type="checkbox" checked={deleteOlder} onChange={(event) => setDeleteOlder(event.target.checked)} />
-          Delete older downloaded builds before installing
+          Install as Main and replace the previous Main build only
         </label>
-        <div className="row">
-          <button disabled={!selectedRelease || !selectedAssetName} onClick={installSelected}>Download selected build</button>
-          <span className="statusText">{downloadStatus}</span>
-        </div>
+            <div className="row">
+              <button disabled={!selectedRelease || !selectedAssetName} onClick={installSelected}>Download selected binary</button>
+              <span className="statusText">{downloadStatus}</span>
+            </div>
+            <div className="releaseFooter">
+              <button className="iconButton" title="View release on GitHub" disabled={!selectedRelease?.htmlUrl} onClick={() => selectedRelease?.htmlUrl && api.openExternal(selectedRelease.htmlUrl)}>
+                <ExternalLink size={15} />
+              </button>
+            </div>
+          </div>
+        )}
       </Panel>
+      {sourceModalOpen && (
+        <div className="modalBackdrop">
+          <div className="modal">
+            <div className="cardHeader">
+              <h2>Add build source</h2>
+              <button onClick={() => setSourceModalOpen(false)}><X size={15} /></button>
+            </div>
+            <Field label="Name"><input value={sourceName} onChange={(event) => setSourceName(event.target.value)} /></Field>
+            <Field label="Type">
+              <select value={sourceKind} onChange={(event) => setSourceKind(event.target.value as "github" | "direct")}>
+                <option value="github">GitHub releases API</option>
+                <option value="direct">Direct binary URL</option>
+              </select>
+            </Field>
+            <Field label="URL">
+              <input value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} placeholder="https://api.github.com/repos/owner/repo/releases" />
+            </Field>
+            <div className="row">
+              <button disabled={!sourceUrl.trim()} onClick={addSource}>Add source</button>
+              <button onClick={() => setSourceModalOpen(false)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="split">
-        <List items={config.builds} selectedId={selected?.id} label={(item) => item.name} onSelect={(id) => onConfig({ ...config, selectedBuildId: id })} />
+        <List items={sortedBuilds} selectedId={selected?.id} label={buildLabel} onSelect={(id) => onConfig({ ...config, selectedBuildId: id })} />
         {selected ? (
           <Panel>
             <div className="cardHeader">
               <h2>Selected build</h2>
               <button className="dangerButton" onClick={deleteSelected}><Trash2 size={15} /> Delete build</button>
             </div>
+            <div className="inlineNotice">
+              {selected.updatePolicy === "managed-main" ? "Managed Main build. Auto/install updates may replace this slot." : "Pinned build. Updates will leave this build untouched."}
+            </div>
+            <Field label="Commit / version"><input value={selected.version ?? ""} onChange={(event) => update({ ...selected, version: event.target.value })} /></Field>
             <Field label="Name"><input value={selected.name} onChange={(event) => update({ ...selected, name: event.target.value })} /></Field>
             <Field label="Directory">
               <PathInput value={selected.directory} onChange={(directory) => update({ ...selected, ...pathsForBuildDirectory(directory) })} />
-            </Field>
-            <Field label="Version"><input value={selected.version ?? ""} onChange={(event) => update({ ...selected, version: event.target.value })} /></Field>
-            <Field label="Accelerator">
-              <select value={selected.accelerator} onChange={(event) => update({ ...selected, accelerator: event.target.value as LlamaBuild["accelerator"] })}>
-                {["unknown", "cpu", "cuda", "vulkan", "metal", "rocm"].map((item) => <option key={item}>{item}</option>)}
-              </select>
             </Field>
           </Panel>
         ) : (
@@ -351,6 +455,9 @@ function ModelsTab({ config, onConfig }: { config: AppConfig; onConfig: (config:
 
 function PresetsTab({ config, onConfig }: { config: AppConfig; onConfig: (config: AppConfig) => void }): React.ReactElement {
   const selected = config.presets.find((item) => item.id === config.selectedPresetId) ?? config.presets[0];
+  const [importCommand, setImportCommand] = useState("");
+  const [copyStatus, setCopyStatus] = useState("");
+  const [saveStatus, setSaveStatus] = useState("");
   const update = (preset: LaunchPreset): void =>
     onConfig({ ...config, presets: config.presets.map((item) => (item.id === preset.id ? preset : item)), selectedPresetId: preset.id });
   const deleteSelected = (): void => {
@@ -360,6 +467,22 @@ function PresetsTab({ config, onConfig }: { config: AppConfig; onConfig: (config
   };
 
   const argsText = useMemo(() => selected?.args.filter((arg) => arg.enabled).map((arg) => arg.value).join(" ") ?? "", [selected]);
+  const copyPresetCommand = async (): Promise<void> => {
+    if (!selected || !config.selectedBuildId) {
+      await api.copyText(argsText);
+      setCopyStatus("Copied args");
+      return;
+    }
+    const command = await api.buildCommand(config.selectedBuildId, config.selectedModelId, selected.id);
+    await api.copyText(command);
+    setCopyStatus("Copied command");
+  };
+  const importIntoPreset = (): void => {
+    if (!selected || !importCommand.trim()) return;
+    const args = commandToPresetArgs(importCommand);
+    update({ ...selected, args });
+    setImportCommand("");
+  };
 
   return (
     <section>
@@ -377,8 +500,12 @@ function PresetsTab({ config, onConfig }: { config: AppConfig; onConfig: (config
           <Panel>
             <div className="cardHeader">
               <h2>Selected preset</h2>
-              <button className="dangerButton" onClick={deleteSelected}><Trash2 size={15} /> Delete preset</button>
+              <div className="row">
+                <button onClick={() => setSaveStatus("Saved")}><Save size={15} /> Save preset</button>
+                <button className="dangerButton" onClick={deleteSelected}><Trash2 size={15} /> Delete preset</button>
+              </div>
             </div>
+            {saveStatus && <div className="inlineNotice">{saveStatus}</div>}
             <Field label="Name"><input value={selected.name} onChange={(event) => update({ ...selected, name: event.target.value })} /></Field>
             <Field label="Runtime">
               <select value={selected.runtime} onChange={(event) => update({ ...selected, runtime: event.target.value as LaunchPreset["runtime"] })}>
@@ -390,12 +517,31 @@ function PresetsTab({ config, onConfig }: { config: AppConfig; onConfig: (config
               <h2>Arguments</h2>
               <button onClick={() => update({ ...selected, args: [...selected.args, newArg()] })}><Plus size={15} /> Add arg</button>
             </div>
+            <div className="argHelp">
+              {COMMON_ARGS.map((arg) => (
+                <button key={arg.value} onClick={() => update({ ...selected, args: [...selected.args, { ...newArg(), value: arg.value }] })}>
+                  {arg.label}
+                </button>
+              ))}
+            </div>
             {selected.args.map((arg) => (
-              <ArgRow key={arg.id} arg={arg} onChange={(next) => update({ ...selected, args: selected.args.map((item) => item.id === arg.id ? next : item) })} />
+              <ArgRow
+                key={arg.id}
+                arg={arg}
+                onChange={(next) => update({ ...selected, args: selected.args.map((item) => item.id === arg.id ? next : item) })}
+                onDelete={() => update({ ...selected, args: selected.args.filter((item) => item.id !== arg.id) })}
+              />
             ))}
             <div className="row">
               <button onClick={() => api.copyText(argsText)}><Copy size={15} /> Copy preset args</button>
+              <button onClick={copyPresetCommand}><Copy size={15} /> Copy command</button>
+              <span className="statusText">{copyStatus}</span>
             </div>
+            <details className="importBox">
+              <summary>Import command</summary>
+              <textarea value={importCommand} onChange={(event) => setImportCommand(event.target.value)} rows={3} className="mono" placeholder="Paste a llama-server or llama-cli command" />
+              <button disabled={!importCommand.trim()} onClick={importIntoPreset}>Populate args</button>
+            </details>
           </Panel>
         ) : (
           <Panel>
@@ -410,55 +556,60 @@ function PresetsTab({ config, onConfig }: { config: AppConfig; onConfig: (config
   );
 }
 
-function UpdatesTab(props: { config: AppConfig; releases: GithubRelease[]; setReleases: (items: GithubRelease[]) => void; onConfig: (config: AppConfig) => void }): React.ReactElement {
-  const { config, releases, setReleases, onConfig } = props;
-  const [name, setName] = useState("Custom build source");
-  const [url, setUrl] = useState("");
-  const [kind, setKind] = useState<"github" | "direct">("github");
+function SettingsTab(props: { config: AppConfig; onConfig: (config: AppConfig) => void }): React.ReactElement {
+  const { config, onConfig } = props;
+  const mainBuild = config.builds.find((build) => build.updatePolicy === "managed-main");
+  const [backupStatus, setBackupStatus] = useState("");
+  const exportConfig = async (): Promise<void> => {
+    const filePath = await api.exportConfig();
+    if (filePath) setBackupStatus(`Exported to ${filePath}`);
+  };
+  const importConfig = async (): Promise<void> => {
+    const imported = await api.importConfig();
+    if (imported) {
+      onConfig(imported);
+      setBackupStatus("Imported config");
+    }
+  };
   return (
     <section>
-      <h1>Updates</h1>
-      <Panel>
-        <button onClick={async () => setReleases(await api.getReleases(config.releaseSources[0]?.id))}>
-          <RefreshCcw size={15} /> Check llama.cpp releases
-        </button>
-      </Panel>
-      <Panel>
-        <h2>Sources</h2>
-        <div className="downloadGrid">
-          <Field label="Name"><input value={name} onChange={(event) => setName(event.target.value)} /></Field>
-          <Field label="Type">
-            <select value={kind} onChange={(event) => setKind(event.target.value as "github" | "direct")}>
-              <option value="github">GitHub releases API</option>
-              <option value="direct">Direct asset URL</option>
-            </select>
-          </Field>
-        </div>
-        <Field label="URL">
-          <input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://api.github.com/repos/owner/repo/releases" />
-        </Field>
-        <button disabled={!url.trim()} onClick={() => {
-          onConfig({ ...config, releaseSources: [...config.releaseSources, { id: crypto.randomUUID(), name, kind, url }] });
-          setUrl("");
-        }}>Add source</button>
-        <div className="sourceList">
-          {config.releaseSources.map((source) => <div key={source.id}>{source.name}<span>{source.kind}</span></div>)}
-        </div>
-      </Panel>
-      <table>
-        <thead><tr><th>Release</th><th>Tag</th><th>Assets</th></tr></thead>
-        <tbody>
-          {releases.map((release) => (
-            <tr key={release.id}><td>{release.name}</td><td>{release.tagName}</td><td>{release.assets.length}</td></tr>
-          ))}
-        </tbody>
-      </table>
+      <h1>Settings</h1>
+      <div className="settingsGrid">
+        <Panel>
+          <h2>Runtime Updates</h2>
+          <Metric label="Managed build" value={mainBuild ? buildLabel(mainBuild) : "Not installed"} />
+          <Metric label="Pinned builds" value={String(config.builds.filter((build) => build.updatePolicy !== "managed-main").length)} />
+          <p className="helperText">Main is the only build slot LlamaDeck will replace during update/install flows. Pinned builds stay untouched.</p>
+          <button disabled><RefreshCcw size={15} /> App update check coming later</button>
+        </Panel>
+        <Panel>
+          <h2>Storage</h2>
+          <Metric label="Config" value="AppData/Roaming/LlamaDeck/config.json" />
+          <Metric label="Builds" value="AppData/Roaming/LlamaDeck/builds" />
+          <Metric label="Downloads" value="AppData/Roaming/LlamaDeck/downloads" />
+          <p className="helperText">Model scans store paths only. GGUF files are not copied into app storage.</p>
+        </Panel>
+        <Panel>
+          <h2>Backup</h2>
+          <p className="helperText">Export/import saves presets, build references, model folders, and release sources. It does not copy downloaded builds or GGUF files.</p>
+          <div className="row">
+            <button onClick={exportConfig}>Export config</button>
+            <button onClick={importConfig}>Import config</button>
+          </div>
+          {backupStatus && <p className="helperText">{backupStatus}</p>}
+        </Panel>
+        <Panel>
+          <h2>About</h2>
+          <Metric label="App" value={`LlamaDeck ${appVersion}`} />
+          <Metric label="Runtime manager" value="llama.cpp builds, models, presets" />
+        </Panel>
+      </div>
     </section>
   );
 }
 
-function Panel({ children }: { children: React.ReactNode }): React.ReactElement {
-  return <div className="panel">{children}</div>;
+function Panel({ children, className = "" }: { children: React.ReactNode; className?: string }): React.ReactElement {
+  return <div className={`panel ${className}`.trim()}>{children}</div>;
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }): React.ReactElement {
@@ -486,8 +637,14 @@ function PathInput({ value, onChange }: { value: string; onChange: (value: strin
   return <div className="pathInput"><input value={value} onChange={(event) => onChange(event.target.value)} /><button onClick={async () => { const dir = await api.chooseDirectory(); if (dir) onChange(dir); }}><FolderOpen size={15} /></button></div>;
 }
 
-function ArgRow({ arg, onChange }: { arg: PresetArg; onChange: (arg: PresetArg) => void }): React.ReactElement {
-  return <div className="argRow"><input type="checkbox" checked={arg.enabled} onChange={(event) => onChange({ ...arg, enabled: event.target.checked })} /><input value={arg.label} onChange={(event) => onChange({ ...arg, label: event.target.value })} /><input value={arg.value} onChange={(event) => onChange({ ...arg, value: event.target.value })} /></div>;
+function ArgRow({ arg, onChange, onDelete }: { arg: PresetArg; onChange: (arg: PresetArg) => void; onDelete: () => void }): React.ReactElement {
+  return (
+    <div className="argRow">
+      <input type="checkbox" checked={arg.enabled} onChange={(event) => onChange({ ...arg, enabled: event.target.checked })} />
+      <input value={arg.value} onChange={(event) => onChange({ ...arg, label: event.target.value || "Arg", value: event.target.value })} placeholder="--ctx-size 8192" />
+      <button className="iconButton dangerButton" title="Delete arg" onClick={onDelete}><Trash2 size={14} /></button>
+    </div>
+  );
 }
 
 function Metric({ label, value }: { label: string; value: string }): React.ReactElement {
@@ -499,6 +656,7 @@ function newBuild(directory = ""): LlamaBuild {
     id: crypto.randomUUID(),
     name: directory ? folderName(directory) : "Local llama.cpp",
     source: "manual",
+    updatePolicy: "pinned",
     accelerator: "unknown",
     ...pathsForBuildDirectory(directory)
   };
@@ -512,15 +670,86 @@ function newArg(): PresetArg {
   return { id: crypto.randomUUID(), enabled: true, label: "Arg", value: "" };
 }
 
+const COMMON_ARGS: Array<{ label: string; value: string }> = [
+  { label: "Port", value: "--port 8080" },
+  { label: "Context", value: "-c 8192" },
+  { label: "GPU layers", value: "-ngl 999" },
+  { label: "Flash attention", value: "-fa" },
+  { label: "Threads", value: "-t 8" },
+  { label: "Host", value: "--host 127.0.0.1" }
+];
+
+function commandToPresetArgs(command: string): PresetArg[] {
+  const tokens = splitCommand(command).filter((token) => token && !token.toLowerCase().includes("llama-server") && !token.toLowerCase().includes("llama-cli"));
+  const args: PresetArg[] = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token === "-m" || token === "--model") {
+      index += 1;
+      continue;
+    }
+
+    if (token.startsWith("-")) {
+      const next = tokens[index + 1];
+      const value = next && !next.startsWith("-") ? `${token} ${next}` : token;
+      args.push({ id: crypto.randomUUID(), enabled: true, label: value, value });
+      if (next && !next.startsWith("-")) index += 1;
+    }
+  }
+  return args.length ? args : [newArg()];
+}
+
+function splitCommand(input: string): string[] {
+  return input.match(/"([^"]*)"|'([^']*)'|[^\s]+/g)?.map((part) => part.replace(/^["']|["']$/g, "")) ?? [];
+}
+
 function formatBytes(bytes: number): string {
   if (!bytes) return "-";
   const gb = bytes / 1024 / 1024 / 1024;
   return gb >= 1 ? `${gb.toFixed(2)} GB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+function sortBuilds(builds: LlamaBuild[]): LlamaBuild[] {
+  return [...builds].sort((a, b) => {
+    if (a.updatePolicy === "managed-main" && b.updatePolicy !== "managed-main") return -1;
+    if (b.updatePolicy === "managed-main" && a.updatePolicy !== "managed-main") return 1;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+function buildLabel(build: LlamaBuild): string {
+  const version = build.version ? ` ${shortVersion(build.version)}` : "";
+  return build.updatePolicy === "managed-main" ? `Main${version}` : `${build.name}${version ? ` (${shortVersion(build.version!)})` : ""}`;
+}
+
+function shortVersion(version: string): string {
+  return version.length > 12 ? version.slice(0, 12) : version;
+}
+
 function scoreAsset(name: string, preferred: string): number {
   const lower = name.toLowerCase();
-  return preferred.toLowerCase().split(/\s+/).reduce((score, word) => score + (lower.includes(word) ? 1 : 0), 0);
+  let score = preferred.toLowerCase().split(/\s+/).reduce((total, word) => total + (lower.includes(word) ? 10 : 0), 0);
+  if (lower.startsWith("llama")) score += 100;
+  if (lower.startsWith("cudart")) score -= 1000;
+  if (lower.includes("server")) score += 5;
+  return score;
+}
+
+function targetParts(target: string): string[] {
+  return target.split(/\s+/).map((part) => part.trim()).filter(Boolean);
+}
+
+function targetSearch(os: string, accelerator: string, cuda: string): string {
+  return [os, accelerator, accelerator === "cuda" ? cuda : ""].filter(Boolean).join(" ");
+}
+
+function targetFromSearch(search: string): { os: string; accelerator: string; cuda: string } {
+  const lower = search.toLowerCase();
+  return {
+    os: lower.includes("linux") ? "linux" : lower.includes("mac") ? "macos" : "win",
+    accelerator: lower.includes("metal") ? "metal" : lower.includes("vulkan") ? "vulkan" : lower.includes("cpu") ? "cpu" : "cuda",
+    cuda: lower.includes("cu13") || lower.includes("cuda 13") ? "cu13" : "cu12"
+  };
 }
 
 function platformName(platform: NodeJS.Platform): string {
@@ -528,6 +757,10 @@ function platformName(platform: NodeJS.Platform): string {
   if (platform === "darwin") return "macOS";
   if (platform === "linux") return "Linux";
   return platform;
+}
+
+function titleCase(value: string): string {
+  return value ? `${value[0].toUpperCase()}${value.slice(1)}` : value;
 }
 
 function pathsForBuildDirectory(directory: string): Pick<LlamaBuild, "directory" | "serverPath" | "cliPath"> {
@@ -568,6 +801,11 @@ function createBrowserPreviewApi(): Window["llamaDeck"] {
     stopRun: async () => ({ id: "preview", status: "stopped", command: "" }),
     getReleases: async () => [],
     downloadBuild: async () => previewConfig,
+    openExternal: async (url) => {
+      window.open(url, "_blank", "noopener,noreferrer");
+    },
+    exportConfig: async () => undefined,
+    importConfig: async () => undefined,
     onLog: () => () => undefined,
     onRunChanged: () => () => undefined
   };

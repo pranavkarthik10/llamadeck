@@ -46,14 +46,11 @@ export async function downloadAndInstallBuild(config: AppConfig, release: Github
   await fs.mkdir(buildsRoot, { recursive: true });
   await fs.mkdir(downloadsRoot, { recursive: true });
 
-  if (deleteOlder) {
-    await fs.rm(buildsRoot, { recursive: true, force: true });
-    await fs.mkdir(buildsRoot, { recursive: true });
-  }
-
   const cleanName = asset.name.replace(/[^a-z0-9_.-]/gi, "_");
   const downloadPath = path.join(downloadsRoot, cleanName);
-  const installDir = path.join(buildsRoot, `${release.tagName}-${cleanName.replace(/\.(zip|7z|tar\.gz)$/i, "")}`);
+  const installDir = deleteOlder
+    ? path.join(buildsRoot, "main")
+    : path.join(buildsRoot, `${release.tagName}-${cleanName.replace(/\.(zip|7z|tar\.gz)$/i, "")}`);
 
   const response = await fetch(asset.browserDownloadUrl);
   if (!response.ok || !response.body) throw new Error(`Download failed: ${response.status}`);
@@ -72,16 +69,19 @@ export async function downloadAndInstallBuild(config: AppConfig, release: Github
   const cliPath = await findExecutable(installDir, executableName("llama-cli"));
   const build: LlamaBuild = {
     id: nanoid(),
-    name: `${release.tagName} - ${asset.name}`,
+    name: deleteOlder ? "Main" : `${release.tagName} - ${asset.name}`,
     version: release.tagName,
     source: "downloaded",
+    updatePolicy: deleteOlder ? "managed-main" : "pinned",
     accelerator: inferAccelerator(asset.name),
     directory: serverPath ? path.dirname(serverPath) : installDir,
     serverPath,
     cliPath
   };
 
-  const nextBuilds = deleteOlder ? [build] : [...config.builds, build];
+  const nextBuilds = deleteOlder
+    ? [...config.builds.filter((item) => item.updatePolicy !== "managed-main"), build]
+    : [...config.builds, build];
   return { ...config, builds: nextBuilds, selectedBuildId: build.id };
 }
 

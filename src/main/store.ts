@@ -41,7 +41,9 @@ export function createDefaultConfig(): AppConfig {
 export async function loadConfig(): Promise<AppConfig> {
   try {
     const raw = await fs.readFile(configPath(), "utf8");
-    return { ...createDefaultConfig(), ...JSON.parse(raw) } as AppConfig;
+    const config = { ...createDefaultConfig(), ...JSON.parse(raw) } as AppConfig;
+    config.builds = config.builds.map((build) => ({ ...build, updatePolicy: build.updatePolicy ?? "pinned" }));
+    return config;
   } catch {
     const config = createDefaultConfig();
     await saveConfig(config);

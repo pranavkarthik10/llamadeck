@@ -43,5 +43,5 @@ async function walk(root: string): Promise<string[]> {
 }
 
 function guessQuant(filename: string): string | undefined {
-  return filename.match(/\b(Q[2-8K]_[A-Z]|Q[2-8]_[A-Z]|F16|BF16|IQ[0-9]_[A-Z]+)\b/i)?.[0]?.toUpperCase();
+  return filename.match(/\b(IQ[1-4]_[A-Z0-9]+|Q[2-8]_K_[A-Z]+|Q[2-8]_[A-Z]+|F32|F16|BF16)\b/i)?.[0]?.toUpperCase();
 }

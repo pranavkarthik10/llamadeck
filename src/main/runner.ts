@@ -1,5 +1,6 @@
 import { BrowserWindow } from "electron";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { nanoid } from "nanoid";
 import type { AppConfig, LlamaBuild, ModelRef, RunSession } from "../shared/types";
@@ -23,15 +24,27 @@ export class Runner {
   }
 
   start(config: AppConfig, buildId: string, modelId: string | undefined, presetId: string): RunSession {
-    if (this.child && !this.child.killed) {
+    if (this.child && this.child.exitCode === null) {
       throw new Error("Only one active run is supported.");
     }
+    this.child = undefined;
 
     const build = requireItem(config.builds.find((item) => item.id === buildId), "build");
     const preset = requireItem(config.presets.find((item) => item.id === presetId), "preset");
     const model = modelId ? config.models.find((item) => item.id === modelId) : undefined;
     const executable = resolveExecutable(build, preset.runtime);
     const args = buildArgs(model, preset.args);
+    if (!fs.existsSync(executable)) {
+      this.session = {
+        id: nanoid(),
+        status: "failed",
+        command: `"${executable}" ${args.map(quoteArg).join(" ")}`.trim(),
+        startedAt: new Date().toISOString()
+      };
+      emitLog(`Missing executable: ${executable}`);
+      emitRun(this.session);
+      return this.session;
+    }
 
     this.session = {
       id: nanoid(),
@@ -56,9 +69,11 @@ export class Runner {
       emitLog(error.message);
       this.session = { ...this.session, status: "failed" };
       emitRun(this.session);
+      this.child = undefined;
     });
     this.child.once("exit", (code) => {
-      this.session = { ...this.session, status: "exited", exitCode: code ?? undefined };
+      const wasStopped = this.session.status === "stopped";
+      this.session = { ...this.session, status: wasStopped ? "stopped" : "exited", exitCode: code ?? undefined };
       emitRun(this.session);
       this.child = undefined;
     });
@@ -67,8 +82,10 @@ export class Runner {
   }
 
   stop(): RunSession {
-    if (this.child && !this.child.killed) {
-      this.child.kill();
+    const child = this.child;
+    this.child = undefined;
+    if (child && child.exitCode === null) {
+      child.kill();
     }
 
     this.session = { ...this.session, status: "stopped" };

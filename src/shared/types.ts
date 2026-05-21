@@ -8,6 +8,7 @@ export type LlamaBuild = {
   name: string;
   version?: string;
   source: "downloaded" | "manual";
+  updatePolicy: "managed-main" | "pinned";
   accelerator: Accelerator;
   directory: string;
   serverPath?: string;
@@ -111,6 +112,9 @@ export type LlamaDeckApi = {
   stopRun: () => Promise<RunSession>;
   getReleases: (sourceId?: string) => Promise<GithubRelease[]>;
   downloadBuild: (release: GithubRelease, assetName: string, deleteOlder: boolean) => Promise<AppConfig>;
+  openExternal: (url: string) => Promise<void>;
+  exportConfig: () => Promise<string | undefined>;
+  importConfig: () => Promise<AppConfig | undefined>;
   onLog: (callback: (line: string) => void) => () => void;
   onRunChanged: (callback: (run: RunSession) => void) => () => void;
 };
