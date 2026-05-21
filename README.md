@@ -8,8 +8,6 @@
   A lightweight desktop launcher for <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>.
   <br />
   Download from <a href="https://github.com/pranavkarthik10/llamadeck/releases">GitHub Releases</a>.
-  <br />
-  Made by <a href="https://pranavkarthik.com">Pranav</a>.
 </p>
 
 <p align="center">
