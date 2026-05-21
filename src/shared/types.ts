@@ -57,6 +57,7 @@ export type AppConfig = {
   releaseSources: ReleaseSource[];
   defaultBuildTarget: string;
   autoInstallMainUpdates: boolean;
+  openAtLogin: boolean;
   lastMainUpdateCheckAt?: string;
   lastMainUpdateStatus?: string;
   selectedBuildId?: string;

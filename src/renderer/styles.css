@@ -104,6 +104,14 @@ button:disabled {
   gap: 7px;
 }
 
+.updateLink.hasUpdate {
+  color: #f0b84b;
+}
+
+.updateLink.hasUpdate:hover {
+  color: #ffd56a;
+}
+
 .statusBrand:hover,
 .updateLink:hover {
   background: #383631;

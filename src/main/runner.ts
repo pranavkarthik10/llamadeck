@@ -13,6 +13,10 @@ export class Runner {
     return this.session;
   }
 
+  get isRunning(): boolean {
+    return !!(this.child && this.child.exitCode === null);
+  }
+
   buildCommand(config: AppConfig, buildId: string, modelId: string | undefined, presetId: string): string {
     const build = requireItem(config.builds.find((item) => item.id === buildId), "build");
     const preset = requireItem(config.presets.find((item) => item.id === presetId), "preset");

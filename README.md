@@ -16,13 +16,15 @@
 
 ## Why LlamaDeck
 
-Tools like LM Studio are great, but you are often waiting on their release cycle for new llama.cpp builds, backends, or fixes. LlamaDeck is the opposite: a small control panel that stays out of your way.
+When you're deep into testing local LLMs you probably want to run the latest llama.cpp for llama-server but it's hard to keep track of the different variants of args you're trying and saving which ones work best. Copy-pasting from notes or shell history gets old fast.
 
-- Pull official or custom llama.cpp binaries yourself
-- Pin builds or keep one managed **Main** slot with optional auto-updates
-- Save toggleable launch presets instead of retyping flags
-- Run `llama-server`, watch logs, and copy the exact command when you need it
-- No bundled chat UI, no heavy runtime stack. Just setup and go.
+LlamaDeck is a small desktop panel for that workflow. No chat UI, no inference wrapper. Just your binary, your models, and presets you can flip on and off.
+
+- Save launch presets with toggleable args instead of one giant command string
+- Preview and copy the exact command LlamaDeck generates
+- Point at any llama.cpp build you downloaded or built yourself
+- Pick a model, hit Run, read logs, stop from the tray
+- Optional **Main** build slot if you want one managed binary without giving up raw control
 
 <p align="center">
   <img src="docs/screenshots/builds.png" alt="Builds" width="49%" />
@@ -36,9 +38,9 @@ Tools like LM Studio are great, but you are often waiting on their release cycle
 ## Quick start
 
 1. Install and open LlamaDeck.
-2. **Builds** → download a llama.cpp release and install as **Main**.
+2. **Builds** → point at your llama.cpp folder or download a release.
 3. **Models** → add your GGUF folder and rescan.
-4. **Presets** → tweak launch flags or keep the default.
+4. **Presets** → save your usual flags once, toggle them per run.
 5. **Run** → pick build, model, and preset, then hit **Run**.
 6. Point your client at `http://127.0.0.1:8080` (default preset).
 

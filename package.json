@@ -1,6 +1,6 @@
 {
   "name": "llamadeck",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Desktop control panel for llama.cpp builds, models, and launch presets.",
   "author": "Pranav <https://pranavkarthik.com>",
   "license": "MIT",
@@ -56,6 +56,10 @@
       {
         "from": "build/icon.png",
         "to": "icon.png"
+      },
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
       }
     ],
     "files": [
@@ -64,7 +68,16 @@
     ],
     "win": {
       "target": "nsis",
-      "signAndEditExecutable": false
+      "icon": "build/icon.ico",
+      "sign": null
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "LlamaDeck"
     },
     "mac": {
       "target": "dmg"

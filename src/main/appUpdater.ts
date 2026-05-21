@@ -78,3 +78,15 @@ export function initAppUpdater(getWindow: () => BrowserWindow | undefined): void
     autoUpdater.quitAndInstall();
   });
 }
+
+export async function checkForAppUpdatesOnStartup(): Promise<void> {
+  if (!app.isPackaged) return;
+  try {
+    await autoUpdater.checkForUpdates();
+  } catch (error) {
+    updateStatus = {
+      state: "error",
+      message: error instanceof Error ? error.message : String(error)
+    };
+  }
+}

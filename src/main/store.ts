@@ -35,6 +35,7 @@ export function createDefaultConfig(): AppConfig {
     ],
     defaultBuildTarget: defaultBuildTarget(),
     autoInstallMainUpdates: false,
+    openAtLogin: false,
     selectedPresetId: preset.id
   };
 }
@@ -46,6 +47,7 @@ export async function loadConfig(): Promise<AppConfig> {
     config.builds = config.builds.map((build) => ({ ...build, updatePolicy: build.updatePolicy ?? "pinned" }));
     config.defaultBuildTarget = config.defaultBuildTarget || defaultBuildTarget();
     config.autoInstallMainUpdates = Boolean(config.autoInstallMainUpdates);
+    config.openAtLogin = Boolean(config.openAtLogin);
     return config;
   } catch {
     const config = createDefaultConfig();

@@ -5,7 +5,7 @@ import path from "node:path";
 import { detectPlatformDefaults, downloadAndInstallBuild } from "./builds";
 import { scanModelFolders } from "./models";
 import { getReleases } from "./releases";
-import { initAppUpdater } from "./appUpdater";
+import { initAppUpdater, checkForAppUpdatesOnStartup } from "./appUpdater";
 import { checkAndInstallMainUpdate, MAIN_UPDATE_CHECK_INTERVAL_MS } from "./mainUpdater";
 import { Runner } from "./runner";
 import { loadConfig, saveConfig, getStoragePaths } from "./store";
@@ -21,6 +21,36 @@ let mainUpdateCheckInFlight = false;
 const runner = new Runner();
 const runLogs: string[] = [];
 const activityLogs: string[] = [];
+
+const TRAY_LAUNCH_ARG = "--tray";
+
+if (process.platform === "win32") {
+  app.setAppUserModelId("dev.llamadeck.app");
+}
+
+function showMainWindow(): void {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function shouldShowOnLaunch(): boolean {
+  if (process.argv.includes(TRAY_LAUNCH_ARG)) return false;
+  const login = app.getLoginItemSettings();
+  if (config?.openAtLogin && login.wasOpenedAtLogin) return false;
+  return true;
+}
+
+function syncLoginItemSettings(openAtLogin: boolean): void {
+  if (!app.isPackaged) return;
+  app.setLoginItemSettings({
+    openAtLogin,
+    openAsHidden: openAtLogin,
+    path: process.execPath,
+    args: openAtLogin ? [TRAY_LAUNCH_ARG] : []
+  });
+}
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -39,7 +69,9 @@ function createWindow(): void {
     }
   });
 
-  mainWindow.on("ready-to-show", () => mainWindow?.show());
+  mainWindow.on("ready-to-show", () => {
+    if (shouldShowOnLaunch()) mainWindow?.show();
+  });
   mainWindow.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedUrl) => {
     console.error("Renderer failed to load", { errorCode, errorDescription, validatedUrl });
   });
@@ -61,14 +93,19 @@ function createWindow(): void {
   }
 }
 
-function createTray(): void {
-  const icon = nativeImage.createFromPath(appIconPath()).resize({ width: 16, height: 16 });
-  tray = new Tray(icon);
-  tray.setToolTip("LlamaDeck");
+function refreshTrayMenu(): void {
+  if (!tray) return;
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: "Show LlamaDeck", click: () => mainWindow?.show() },
-      { label: "Stop active run", click: () => runner.stop() },
+      { label: "Show LlamaDeck", click: () => showMainWindow() },
+      {
+        label: "Stop active run",
+        enabled: runner.isRunning,
+        click: () => {
+          runner.stop();
+          refreshTrayMenu();
+        }
+      },
       { type: "separator" },
       {
         label: "Quit",
@@ -80,7 +117,15 @@ function createTray(): void {
       }
     ])
   );
-  tray.on("click", () => mainWindow?.show());
+}
+
+function createTray(): void {
+  const icon = nativeImage.createFromPath(appIconPath()).resize({ width: 16, height: 16 });
+  tray = new Tray(icon);
+  tray.setToolTip("LlamaDeck");
+  refreshTrayMenu();
+  tray.on("click", () => showMainWindow());
+  tray.on("right-click", () => refreshTrayMenu());
 }
 
 function activityLine(line: string): void {
@@ -123,9 +168,16 @@ function scheduleMainUpdateChecks(): void {
 }
 
 function appIconPath(): string {
-  return app.isPackaged
-    ? path.join(process.resourcesPath, "icon.png")
-    : path.join(__dirname, "../../build/icon.png");
+  if (app.isPackaged) {
+    if (process.platform === "win32") {
+      return path.join(process.resourcesPath, "icon.ico");
+    }
+    return path.join(process.resourcesPath, "icon.png");
+  }
+  if (process.platform === "win32") {
+    return path.join(__dirname, "../../build/icon.ico");
+  }
+  return path.join(__dirname, "../../build/icon.png");
 }
 
 function wireIpc(): void {
@@ -141,6 +193,7 @@ function wireIpc(): void {
 
   ipcMain.handle("save-config", async (_event, nextConfig: AppConfig) => {
     config = await saveConfig(nextConfig);
+    syncLoginItemSettings(config.openAtLogin);
     scheduleMainUpdateChecks();
     return config;
   });
@@ -211,15 +264,27 @@ function wireIpc(): void {
   });
 }
 
-app.whenReady().then(async () => {
-  Menu.setApplicationMenu(null);
-  config = await loadConfig();
-  wireIpc();
-  initAppUpdater(() => mainWindow);
-  createWindow();
-  createTray();
-  scheduleMainUpdateChecks();
-});
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    showMainWindow();
+  });
+
+  app.whenReady().then(async () => {
+    Menu.setApplicationMenu(null);
+    config = await loadConfig();
+    syncLoginItemSettings(config.openAtLogin);
+    wireIpc();
+    initAppUpdater(() => mainWindow);
+    createWindow();
+    createTray();
+    scheduleMainUpdateChecks();
+    void checkForAppUpdatesOnStartup();
+  });
+}
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {

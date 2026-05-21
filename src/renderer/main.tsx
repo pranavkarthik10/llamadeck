@@ -15,7 +15,7 @@ import type {
 import "./styles.css";
 
 const emptySnapshot: AppSnapshot = {
-  config: { builds: [], modelFolders: [], models: [], presets: [], releaseSources: [], defaultBuildTarget: "win cuda cu12", autoInstallMainUpdates: false, selectedPresetId: undefined },
+  config: { builds: [], modelFolders: [], models: [], presets: [], releaseSources: [], defaultBuildTarget: "win cuda cu12", autoInstallMainUpdates: false, openAtLogin: false, selectedPresetId: undefined },
   activeRun: { id: "none", status: "stopped", command: "" },
   telemetry: { gpuName: "Loading", gpuUsage: "-", vramUsage: "-" },
   runLogs: [],
@@ -136,8 +136,19 @@ function App(): React.ReactElement {
           <span className={snapshot.activeRun.status === "running" ? "dot live" : "dot"} />
           {titleCase(snapshot.activeRun.status)}
         </button>
-        <button className="updateLink" type="button" onClick={() => setTab("Settings")} title="Open Settings to check for LlamaDeck updates">
-          v{appVersion}
+        <button
+          className={appUpdate.state === "available" || appUpdate.state === "ready" ? "updateLink hasUpdate" : "updateLink"}
+          type="button"
+          onClick={() => {
+            if (appUpdate.state === "ready") {
+              void api.installAppUpdate();
+              return;
+            }
+            setTab("Settings");
+          }}
+          title={statusBarUpdateTitle(appVersion, appUpdate)}
+        >
+          {statusBarUpdateLabel(appVersion, appUpdate)}
         </button>
       </footer>
     </div>
@@ -617,6 +628,17 @@ function SettingsTab(props: {
         {appUpdate.message && <p className="helperText">{appUpdate.message}</p>}
       </SettingsSection>
 
+      <SettingsSection title="Tray" description="Closing the window keeps LlamaDeck running in the tray. That is always on.">
+        <label className="checkRow">
+          <input
+            type="checkbox"
+            checked={config.openAtLogin}
+            onChange={(event) => onConfig({ ...config, openAtLogin: event.target.checked })}
+          />
+          Open LlamaDeck at login (tray only)
+        </label>
+      </SettingsSection>
+
       <SettingsSection title="Main build" description="LlamaDeck keeps one managed llama.cpp build called Main. Auto-updates replace Main only. Any other builds you add are left alone.">
         <div className="settingsFacts">
           <div className="settingsFact">
@@ -952,6 +974,23 @@ function runStatusLabel(status: string): string {
   }
 }
 
+function statusBarUpdateLabel(appVersion: string, info: AppUpdateInfo): string {
+  switch (info.state) {
+    case "checking": return "Checking for updates…";
+    case "available": return info.version ? `Update available: v${info.version}` : "Update available";
+    case "downloading": return info.progress !== undefined ? `Downloading… ${info.progress}%` : "Downloading update…";
+    case "ready": return info.version ? `Restart to install v${info.version}` : "Restart to install";
+    default: return `v${appVersion}`;
+  }
+}
+
+function statusBarUpdateTitle(appVersion: string, info: AppUpdateInfo): string {
+  if (info.state === "ready") return "Restart now to install the update";
+  if (info.state === "available") return "Open Settings to download the update";
+  if (info.state === "checking") return "Checking GitHub Releases for updates";
+  return `LlamaDeck v${appVersion}`;
+}
+
 function appUpdateLabel(info: AppUpdateInfo): string {
   switch (info.state) {
     case "checking": return "Checking…";
@@ -1040,6 +1079,7 @@ function createPreviewSnapshot(): AppSnapshot {
       ],
       defaultBuildTarget: "win cuda cu12",
       autoInstallMainUpdates: false,
+      openAtLogin: false,
       selectedBuildId: mainBuildId,
       selectedModelId: modelId,
       selectedPresetId: presetId
