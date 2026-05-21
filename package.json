@@ -1,7 +1,17 @@
 {
   "name": "llamadeck",
   "version": "0.1.0",
-  "description": "Minimal llama.cpp runtime manager and launcher.",
+  "description": "Desktop control panel for llama.cpp builds, models, and launch presets.",
+  "author": "Pranav <https://pranavkarthik.com>",
+  "license": "MIT",
+  "homepage": "https://github.com/pranavkarthik10/llamadeck#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pranavkarthik10/llamadeck.git"
+  },
+  "bugs": {
+    "url": "https://github.com/pranavkarthik10/llamadeck/issues"
+  },
   "main": "dist-electron/main/index.js",
   "type": "module",
   "scripts": {
@@ -9,7 +19,8 @@
     "build": "tsc && electron-vite build",
     "preview": "electron-vite preview",
     "package": "electron-builder --dir",
-    "dist": "electron-builder"
+    "dist": "electron-builder",
+    "screenshots": "node scripts/capture-screenshots.mjs"
   },
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",
@@ -29,6 +40,7 @@
     "electron": "^39.2.4",
     "electron-builder": "^26.0.12",
     "electron-vite": "^4.0.0",
+    "playwright": "^1.60.0",
     "typescript": "^5.9.3",
     "vite": "^7.2.6"
   },
@@ -58,6 +70,11 @@
     },
     "linux": {
       "target": "AppImage"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "pranavkarthik10",
+      "repo": "llamadeck"
     }
   }
 }

@@ -82,7 +82,6 @@ export async function downloadAndInstallBuild(config: AppConfig, release: Github
   }
 
   const serverPath = await findExecutable(installDir, executableName("llama-server"));
-  const cliPath = await findExecutable(installDir, executableName("llama-cli"));
   const build: LlamaBuild = {
     id: nanoid(),
     name: deleteOlder ? "Main" : `${release.tagName} - ${asset.name}`,
@@ -91,8 +90,7 @@ export async function downloadAndInstallBuild(config: AppConfig, release: Github
     updatePolicy: deleteOlder ? "managed-main" : "pinned",
     accelerator: inferAccelerator(asset.name),
     directory: serverPath ? path.dirname(serverPath) : installDir,
-    serverPath,
-    cliPath
+    serverPath
   };
 
   const nextBuilds = deleteOlder

@@ -1,4 +1,3 @@
-export type RuntimeKind = "server" | "cli";
 export type Accelerator = "cpu" | "cuda" | "vulkan" | "metal" | "rocm" | "unknown";
 export type ReleaseSourceKind = "default" | "github" | "direct";
 export type RunStatus = "stopped" | "starting" | "running" | "exited" | "failed";
@@ -12,7 +11,6 @@ export type LlamaBuild = {
   accelerator: Accelerator;
   directory: string;
   serverPath?: string;
-  cliPath?: string;
 };
 
 export type ModelFolder = {
@@ -41,7 +39,6 @@ export type PresetArg = {
 export type LaunchPreset = {
   id: string;
   name: string;
-  runtime: RuntimeKind;
   args: PresetArg[];
 };
 
@@ -93,16 +90,36 @@ export type GithubRelease = {
   }>;
 };
 
+export type StoragePathKind = "config" | "builds" | "downloads";
+
+export type StoragePaths = {
+  userData: string;
+  configFile: string;
+  buildsDir: string;
+  downloadsDir: string;
+};
 export type AppSnapshot = {
   config: AppConfig;
   activeRun: RunSession;
   telemetry: TelemetrySnapshot;
-  logs: string[];
+  runLogs: string[];
+  activityLogs: string[];
+  storagePaths: StoragePaths;
   platform: {
     os: NodeJS.Platform;
     defaultAccelerator: Accelerator;
     defaultAssetSearch: string;
   };
+};
+
+export type AppUpdateState = "idle" | "checking" | "available" | "downloading" | "ready" | "error";
+
+export type AppUpdateInfo = {
+  state: AppUpdateState;
+  version?: string;
+  message?: string;
+  progress?: number;
+  releaseNotes?: string;
 };
 
 export type LlamaDeckApi = {
@@ -117,9 +134,17 @@ export type LlamaDeckApi = {
   getReleases: (sourceId?: string) => Promise<GithubRelease[]>;
   downloadBuild: (release: GithubRelease, assetName: string, deleteOlder: boolean) => Promise<AppConfig>;
   checkMainUpdate: () => Promise<AppConfig>;
+  getAppVersion: () => Promise<string>;
+  getAppUpdateStatus: () => Promise<AppUpdateInfo>;
+  checkAppUpdate: () => Promise<AppUpdateInfo>;
+  downloadAppUpdate: () => Promise<AppUpdateInfo>;
+  installAppUpdate: () => Promise<void>;
   openExternal: (url: string) => Promise<void>;
+  openStoragePath: (kind: StoragePathKind) => Promise<void>;
   exportConfig: () => Promise<string | undefined>;
   importConfig: () => Promise<AppConfig | undefined>;
-  onLog: (callback: (line: string) => void) => () => void;
+  onRunLog: (callback: (line: string) => void) => () => void;
+  onActivityLog: (callback: (line: string) => void) => () => void;
   onRunChanged: (callback: (run: RunSession) => void) => () => void;
+  onAppUpdateChanged: (callback: (info: AppUpdateInfo) => void) => () => void;
 };

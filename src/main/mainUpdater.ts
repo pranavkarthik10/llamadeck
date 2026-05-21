@@ -2,7 +2,7 @@ import { bestAssetNameForTarget, downloadAndInstallBuild } from "./builds";
 import { getReleases } from "./releases";
 import type { AppConfig } from "../shared/types";
 
-export const MAIN_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+export const MAIN_UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
 export async function checkAndInstallMainUpdate(config: AppConfig): Promise<AppConfig> {
   const checkedAt = new Date().toISOString();

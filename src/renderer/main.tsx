@@ -1,14 +1,16 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ChevronDown, Copy, ExternalLink, FolderOpen, Play, Plus, RefreshCcw, Save, Square, Trash2, X } from "lucide-react";
+import { ChevronDown, Copy, ExternalLink, FolderOpen, Pencil, Play, Plus, RefreshCcw, Save, Square, Trash2, X } from "lucide-react";
 import type {
   AppConfig,
   AppSnapshot,
+  AppUpdateInfo,
   GithubRelease,
   LaunchPreset,
   LlamaBuild,
   ModelFolder,
-  PresetArg
+  PresetArg,
+  StoragePaths
 } from "../shared/types";
 import "./styles.css";
 
@@ -16,28 +18,44 @@ const emptySnapshot: AppSnapshot = {
   config: { builds: [], modelFolders: [], models: [], presets: [], releaseSources: [], defaultBuildTarget: "win cuda cu12", autoInstallMainUpdates: false, selectedPresetId: undefined },
   activeRun: { id: "none", status: "stopped", command: "" },
   telemetry: { gpuName: "Loading", gpuUsage: "-", vramUsage: "-" },
-  logs: [],
+  runLogs: [],
+  activityLogs: [],
+  storagePaths: {
+    userData: "…/LlamaDeck",
+    configFile: "…/LlamaDeck/config.json",
+    buildsDir: "…/LlamaDeck/builds",
+    downloadsDir: "…/LlamaDeck/downloads"
+  },
   platform: { os: "win32", defaultAccelerator: "cuda", defaultAssetSearch: "win cuda cu12" }
 };
 
 const api = window.llamaDeck ?? createBrowserPreviewApi();
-const appVersion = "v0.1.0";
 
 function App(): React.ReactElement {
   const [snapshot, setSnapshot] = useState<AppSnapshot>(emptySnapshot);
   const [tab, setTab] = useState("Run");
   const [command, setCommand] = useState("");
-  const [logs, setLogs] = useState<string[]>([]);
+  const [runLogs, setRunLogs] = useState<string[]>([]);
+  const [activityLogs, setActivityLogs] = useState<string[]>([]);
   const [releases, setReleases] = useState<GithubRelease[]>([]);
+  const [appVersion, setAppVersion] = useState("…");
+  const [appUpdate, setAppUpdate] = useState<AppUpdateInfo>({ state: "idle" });
   const config = snapshot.config;
 
   useEffect(() => {
     api.getSnapshot().then((next) => {
       setSnapshot(next);
-      setLogs(next.logs);
+      setRunLogs(next.runLogs);
+      setActivityLogs(next.activityLogs);
     });
-    return api.onLog((line) => setLogs((current) => [...current.slice(-300), line]));
+    api.getAppVersion().then(setAppVersion).catch(() => setAppVersion("dev"));
+    api.getAppUpdateStatus().then(setAppUpdate).catch(() => undefined);
+    return api.onRunLog((line) => setRunLogs((current) => [...current.slice(-300), line]));
   }, []);
+
+  useEffect(() => api.onActivityLog((line) => setActivityLogs((current) => [...current.slice(-100), line])), []);
+
+  useEffect(() => api.onAppUpdateChanged(setAppUpdate), []);
 
   useEffect(() => api.onRunChanged((activeRun) => setSnapshot((current) => ({ ...current, activeRun }))), []);
   useEffect(() => {
@@ -93,7 +111,7 @@ function App(): React.ReactElement {
             selectedModel={selectedModel}
             selectedPreset={selectedPreset}
             command={command}
-            logs={logs}
+            runLogs={runLogs}
             snapshot={snapshot}
             onConfig={updateConfig}
           />
@@ -101,15 +119,25 @@ function App(): React.ReactElement {
         {tab === "Builds" && <BuildsTab snapshot={snapshot} releases={releases} setReleases={setReleases} onSnapshot={setSnapshot} onConfig={updateConfig} onEditTarget={() => setTab("Settings")} />}
         {tab === "Models" && <ModelsTab config={config} onConfig={updateConfig} />}
         {tab === "Presets" && <PresetsTab config={config} onConfig={updateConfig} />}
-        {tab === "Settings" && <SettingsTab config={config} onConfig={updateConfig} />}
+        {tab === "Settings" && (
+          <SettingsTab
+            config={config}
+            appVersion={appVersion}
+            appUpdate={appUpdate}
+            activityLogs={activityLogs}
+            storagePaths={snapshot.storagePaths}
+            onConfig={updateConfig}
+            onAppUpdate={setAppUpdate}
+          />
+        )}
       </main>
       <footer className="statusBar">
         <button className="statusBrand" type="button" title={`Process ${titleCase(snapshot.activeRun.status)}`}>
           <span className={snapshot.activeRun.status === "running" ? "dot live" : "dot"} />
           {titleCase(snapshot.activeRun.status)}
         </button>
-        <button className="updateLink" type="button" onClick={() => setTab("Settings")}>
-          Check for updates - {appVersion}
+        <button className="updateLink" type="button" onClick={() => setTab("Settings")} title="Open Settings to check for LlamaDeck updates">
+          v{appVersion}
         </button>
       </footer>
     </div>
@@ -122,32 +150,32 @@ function RunTab(props: {
   selectedModel?: { id: string };
   selectedPreset?: LaunchPreset;
   command: string;
-  logs: string[];
+  runLogs: string[];
   snapshot: AppSnapshot;
   onConfig: (config: AppConfig) => void;
 }): React.ReactElement {
-  const { config, command, logs, snapshot, onConfig } = props;
+  const { config, command, runLogs, snapshot, onConfig } = props;
   const canRun = Boolean(config.selectedBuildId && config.selectedPresetId);
 
   return (
     <section>
       <h1>Run</h1>
       <div className="runGrid">
-        <div>
+        <div className="runMain">
           <Panel>
             <Field label="Build">
               <select value={config.selectedBuildId ?? ""} onChange={(event) => onConfig({ ...config, selectedBuildId: event.target.value })}>
-                <option value="">Select build</option>
+                <option value="">Choose a build…</option>
                 {config.builds.map((build) => (
                   <option key={build.id} value={build.id}>
-                    {build.name}
+                    {buildLabel(build)}
                   </option>
                 ))}
               </select>
             </Field>
             <Field label="Model">
               <select value={config.selectedModelId ?? ""} onChange={(event) => onConfig({ ...config, selectedModelId: event.target.value })}>
-                <option value="">No model</option>
+                <option value="">Optional, no model</option>
                 {config.models.map((model) => (
                   <option key={model.id} value={model.id}>
                     {model.filename} ({formatBytes(model.sizeBytes)})
@@ -171,25 +199,19 @@ function RunTab(props: {
               <button onClick={() => api.stopRun()}>
                 <Square size={15} /> Stop
               </button>
-              <button onClick={() => api.copyText(command)}>
+              <button disabled={!command} onClick={() => api.copyText(command)}>
                 <Copy size={15} /> Copy command
               </button>
             </div>
             <details className="commandDetails">
-              <summary>Command preview</summary>
-              <textarea value={command} readOnly rows={4} className="mono" />
+              <summary>Generated command</summary>
+              <textarea value={command} readOnly rows={4} className="mono" placeholder="Select a build and preset to preview the command." />
             </details>
           </Panel>
           <h2>Logs</h2>
-          <pre className="logs">{logs.join("")}</pre>
+          <pre className="logs">{runLogs.length ? runLogs.join("") : "Process output will appear here when a run is active."}</pre>
         </div>
-        <Panel>
-          <h2>Stats</h2>
-          <Metric label="Process" value={snapshot.activeRun.status} />
-          <Metric label="GPU" value={snapshot.telemetry.gpuName} />
-          <Metric label="GPU usage" value={snapshot.telemetry.gpuUsage} />
-          <Metric label="VRAM" value={snapshot.telemetry.vramUsage} />
-        </Panel>
+        <StatsPanel snapshot={snapshot} />
       </div>
     </section>
   );
@@ -267,29 +289,29 @@ function BuildsTab(props: {
       <Panel className="downloadPanel">
         <button className="accordionToggle" onClick={() => setDownloadOpen((open) => !open)}>
           <ChevronDown className={downloadOpen ? "chevron open" : "chevron"} size={16} />
-          Download llama.cpp build
+          Download a llama.cpp build
         </button>
-        <p className="helperText">Choose a default target inside the download panel.</p>
+        <p className="helperText">Pull a release binary from GitHub or a custom source. Set your preferred platform and accelerator in Settings.</p>
         {downloadOpen && (
           <div className="accordionBody">
         <div className="releaseHeader">
           <div>
             <h2>Release binary</h2>
-            <p>Use the official llama.cpp source or add a GitHub releases/direct download URL below.</p>
+            <p>Official ggml-org/llama.cpp releases, or add your own GitHub releases or direct download URL.</p>
           </div>
               <div className="row">
                 <button onClick={refreshReleases}><RefreshCcw size={15} /> Refresh source</button>
                 <button onClick={() => setSourceModalOpen(true)}><Plus size={15} /> Add source</button>
               </div>
             </div>
-            <div className="targetBox">
-              <h2>Default target</h2>
-              <div className="row between">
-                <div className="targetSummary">
-                  {targetParts(defaultTarget).map((part) => <span key={part}>{part}</span>)}
-                </div>
-                <button onClick={onEditTarget}>Edit in Settings</button>
+            <div className="targetInline">
+              <span className="targetInlineLabel">Target</span>
+              <div className="targetSummary compact">
+                {targetParts(defaultTarget).map((part) => <span key={part}>{part}</span>)}
               </div>
+              <button className="iconButton" title="Edit default target in Settings" onClick={onEditTarget}>
+                <Pencil size={15} />
+              </button>
             </div>
             <Field label="Source">
           <select value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
@@ -318,7 +340,7 @@ function BuildsTab(props: {
         </div>
         <label className="checkRow">
           <input type="checkbox" checked={deleteOlder} onChange={(event) => setDeleteOlder(event.target.checked)} />
-          Install as Main and replace the previous Main build only
+          Install as Main (replaces the current Main build only)
         </label>
             <div className="row">
               <button disabled={!selectedRelease || !selectedAssetName} onClick={installSelected}>Download selected binary</button>
@@ -361,14 +383,14 @@ function BuildsTab(props: {
         {selected ? (
           <Panel>
             <div className="cardHeader">
-              <h2>Selected build</h2>
-              <button className="dangerButton" onClick={deleteSelected}><Trash2 size={15} /> Delete build</button>
+              <h2>{buildLabel(selected)}</h2>
+              <button className="dangerButton" onClick={deleteSelected}><Trash2 size={15} /> Remove</button>
             </div>
-            <div className="inlineNotice">
-              {selected.updatePolicy === "managed-main" ? "Managed Main build. Auto/install updates may replace this slot." : "Pinned build. Updates will leave this build untouched."}
-            </div>
-            <Field label="Commit / version"><input value={selected.version ?? ""} onChange={(event) => update({ ...selected, version: event.target.value })} /></Field>
-            <Field label="Name"><input value={selected.name} onChange={(event) => update({ ...selected, name: event.target.value })} /></Field>
+            <BuildPolicyBadge policy={selected.updatePolicy} />
+            <Field label="Version"><input value={selected.version ?? ""} onChange={(event) => update({ ...selected, version: event.target.value })} placeholder="e.g. b1234 or v1.2.3" /></Field>
+            {selected.updatePolicy !== "managed-main" && (
+              <Field label="Display name"><input value={selected.name} onChange={(event) => update({ ...selected, name: event.target.value })} /></Field>
+            )}
             <Field label="Directory">
               <PathInput value={selected.directory} onChange={(directory) => update({ ...selected, ...pathsForBuildDirectory(directory) })} />
             </Field>
@@ -376,8 +398,8 @@ function BuildsTab(props: {
         ) : (
           <Panel>
             <div className="emptyState">
-              <h2>No build selected</h2>
-              <p>Add a local llama.cpp folder or download a release above.</p>
+              <h2>No builds yet</h2>
+              <p>Add a local llama.cpp folder, or download a release above.</p>
             </div>
           </Panel>
         )}
@@ -412,8 +434,11 @@ function ModelsTab({ config, onConfig }: { config: AppConfig; onConfig: (config:
             {folder.path}
           </label>
         ))}
-        <button onClick={scan}><RefreshCcw size={15} /> Scan GGUFs</button>
+        <button onClick={scan}><RefreshCcw size={15} /> Rescan folders</button>
       </Panel>
+      {config.models.length === 0 ? (
+        <p className="helperText emptyHint">No models found. Add a folder above and rescan.</p>
+      ) : (
       <table>
         <thead><tr><th>Name</th><th>Quant</th><th>Size</th><th>Folder</th></tr></thead>
         <tbody>
@@ -424,6 +449,7 @@ function ModelsTab({ config, onConfig }: { config: AppConfig; onConfig: (config:
           ))}
         </tbody>
       </table>
+      )}
     </section>
   );
 }
@@ -482,12 +508,6 @@ function PresetsTab({ config, onConfig }: { config: AppConfig; onConfig: (config
             </div>
             {saveStatus && <div className="inlineNotice">{saveStatus}</div>}
             <Field label="Name"><input value={selected.name} onChange={(event) => update({ ...selected, name: event.target.value })} /></Field>
-            <Field label="Runtime">
-              <select value={selected.runtime} onChange={(event) => update({ ...selected, runtime: event.target.value as LaunchPreset["runtime"] })}>
-                <option value="server">server</option>
-                <option value="cli">cli</option>
-              </select>
-            </Field>
             <div className="row between">
               <h2>Arguments</h2>
               <button onClick={() => update({ ...selected, args: [...selected.args, newArg()] })}><Plus size={15} /> Add arg</button>
@@ -514,7 +534,7 @@ function PresetsTab({ config, onConfig }: { config: AppConfig; onConfig: (config
             </div>
             <details className="importBox">
               <summary>Import command</summary>
-              <textarea value={importCommand} onChange={(event) => setImportCommand(event.target.value)} rows={3} className="mono" placeholder="Paste a llama-server or llama-cli command" />
+              <textarea value={importCommand} onChange={(event) => setImportCommand(event.target.value)} rows={3} className="mono" placeholder="Paste a llama-server command or just its flags" />
               <button disabled={!importCommand.trim()} onClick={importIntoPreset}>Populate args</button>
             </details>
           </Panel>
@@ -531,109 +551,215 @@ function PresetsTab({ config, onConfig }: { config: AppConfig; onConfig: (config
   );
 }
 
-function SettingsTab(props: { config: AppConfig; onConfig: (config: AppConfig) => void }): React.ReactElement {
-  const { config, onConfig } = props;
+function SettingsTab(props: {
+  config: AppConfig;
+  appVersion: string;
+  appUpdate: AppUpdateInfo;
+  activityLogs: string[];
+  storagePaths: StoragePaths;
+  onConfig: (config: AppConfig) => void;
+  onAppUpdate: (info: AppUpdateInfo) => void;
+}): React.ReactElement {
+  const { config, appVersion, appUpdate, activityLogs, storagePaths, onConfig, onAppUpdate } = props;
   const mainBuild = config.builds.find((build) => build.updatePolicy === "managed-main");
+  const otherBuildCount = config.builds.filter((build) => build.updatePolicy !== "managed-main").length;
   const [backupStatus, setBackupStatus] = useState("");
   const detectedTarget = targetFromSearch(config.defaultBuildTarget);
   const [targetOs, setTargetOs] = useState(detectedTarget.os);
   const [targetAccel, setTargetAccel] = useState(detectedTarget.accelerator);
   const [targetCuda, setTargetCuda] = useState(detectedTarget.cuda);
   const defaultTarget = targetSearch(targetOs, targetAccel, targetCuda);
-  useEffect(() => {
-    onConfig({ ...config, defaultBuildTarget: defaultTarget });
-  }, [defaultTarget]);
+
+  const saveTarget = (os: string, accel: string, cuda: string): void => {
+    onConfig({ ...config, defaultBuildTarget: targetSearch(os, accel, cuda) });
+  };
+
   const exportConfig = async (): Promise<void> => {
     const filePath = await api.exportConfig();
-    if (filePath) setBackupStatus(`Exported to ${filePath}`);
+    if (filePath) setBackupStatus(`Saved to ${filePath}`);
   };
   const importConfig = async (): Promise<void> => {
     const imported = await api.importConfig();
     if (imported) {
       onConfig(imported);
-      setBackupStatus("Imported config");
+      setBackupStatus("Config imported.");
     }
   };
   const checkMainUpdate = async (): Promise<void> => {
     const next = await api.checkMainUpdate();
     onConfig(next);
   };
+  const checkAppUpdate = async (): Promise<void> => {
+    onAppUpdate(await api.checkAppUpdate());
+  };
+  const downloadAppUpdate = async (): Promise<void> => {
+    onAppUpdate(await api.downloadAppUpdate());
+  };
+
   return (
-    <section>
+    <section className="settingsPage">
       <h1>Settings</h1>
-      <div className="settingsGrid">
-        <Panel>
-          <h2>Runtime Updates</h2>
-          <Metric label="Managed build" value={mainBuild ? buildLabel(mainBuild) : "Not installed"} />
-          <Metric label="Pinned builds" value={String(config.builds.filter((build) => build.updatePolicy !== "managed-main").length)} />
-          <Metric label="Last check" value={config.lastMainUpdateCheckAt ? new Date(config.lastMainUpdateCheckAt).toLocaleString() : "Never"} />
-          <p className="helperText">Main is the only build slot LlamaDeck will replace during update/install flows. Pinned builds stay untouched.</p>
-          <label className="checkRow">
-            <input
-              type="checkbox"
-              checked={config.autoInstallMainUpdates}
-              onChange={(event) => onConfig({ ...config, autoInstallMainUpdates: event.target.checked })}
-            />
-            Auto-install Main updates in the tray
-          </label>
-          <button onClick={checkMainUpdate}><RefreshCcw size={15} /> Check Main now</button>
-          {config.lastMainUpdateStatus && <p className="helperText">{config.lastMainUpdateStatus}</p>}
-        </Panel>
-        <Panel>
-          <h2>Default Target</h2>
-          <div className="targetGrid">
-            <Field label="Platform">
-              <select value={targetOs} onChange={(event) => setTargetOs(event.target.value)}>
-                <option value="win">Windows</option>
-                <option value="macos">macOS</option>
-                <option value="linux">Linux</option>
+
+      <SettingsSection title="LlamaDeck updates" description="Check for new app releases. Updates apply when you restart.">
+        <Metric label="Version" value={`v${appVersion}`} />
+        <Metric label="Status" value={appUpdateLabel(appUpdate)} />
+        <div className="row">
+          <button onClick={checkAppUpdate} disabled={appUpdate.state === "checking" || appUpdate.state === "downloading"}>
+            <RefreshCcw size={15} /> Check for updates
+          </button>
+          {appUpdate.state === "available" && (
+            <button onClick={downloadAppUpdate}>Download update</button>
+          )}
+          {appUpdate.state === "ready" && (
+            <button onClick={() => api.installAppUpdate()}>Restart to install</button>
+          )}
+        </div>
+        {appUpdate.message && <p className="helperText">{appUpdate.message}</p>}
+      </SettingsSection>
+
+      <SettingsSection title="Main build" description="LlamaDeck keeps one managed llama.cpp build called Main. Auto-updates replace Main only. Any other builds you add are left alone.">
+        <div className="settingsFacts">
+          <div className="settingsFact">
+            <span>Installed</span>
+            <strong>{mainBuild ? buildLabel(mainBuild) : "Not installed"}</strong>
+          </div>
+          <div className="settingsFact">
+            <span>Last checked</span>
+            <strong>{config.lastMainUpdateCheckAt ? new Date(config.lastMainUpdateCheckAt).toLocaleString() : "Never"}</strong>
+          </div>
+          {otherBuildCount > 0 && (
+            <div className="settingsFact">
+              <span>Other builds</span>
+              <strong>{otherBuildCount}</strong>
+            </div>
+          )}
+        </div>
+        {config.lastMainUpdateStatus && <p className="helperText settingsStatus">{config.lastMainUpdateStatus}</p>}
+        <label className="checkRow">
+          <input
+            type="checkbox"
+            checked={config.autoInstallMainUpdates}
+            onChange={(event) => onConfig({ ...config, autoInstallMainUpdates: event.target.checked })}
+          />
+          Check for Main updates every 4 hours and install automatically
+        </label>
+        <div className="row">
+          <button onClick={checkMainUpdate}><RefreshCcw size={15} /> Check now</button>
+        </div>
+        {activityLogs.length > 0 && (
+          <details className="activityLogBox" open>
+            <summary>Update activity</summary>
+            <pre className="activityLog">{activityLogs.join("")}</pre>
+          </details>
+        )}
+      </SettingsSection>
+
+      <SettingsSection title="Default download target" description="Used when sorting release binaries and selecting assets for Main auto-updates.">
+        <div className="targetGrid">
+          <Field label="Platform">
+            <select value={targetOs} onChange={(event) => { setTargetOs(event.target.value); saveTarget(event.target.value, targetAccel, targetCuda); }}>
+              <option value="win">Windows</option>
+              <option value="macos">macOS</option>
+              <option value="linux">Linux</option>
+            </select>
+          </Field>
+          <Field label="Accelerator">
+            <select value={targetAccel} onChange={(event) => { setTargetAccel(event.target.value); saveTarget(targetOs, event.target.value, targetCuda); }}>
+              <option value="cuda">CUDA</option>
+              <option value="vulkan">Vulkan</option>
+              <option value="metal">Metal</option>
+              <option value="cpu">CPU</option>
+            </select>
+          </Field>
+          {targetAccel === "cuda" && (
+            <Field label="CUDA version">
+              <select value={targetCuda} onChange={(event) => { setTargetCuda(event.target.value); saveTarget(targetOs, targetAccel, event.target.value); }}>
+                <option value="cu12">CUDA 12</option>
+                <option value="cu13">CUDA 13</option>
               </select>
             </Field>
-            <Field label="Runtime">
-              <select value={targetAccel} onChange={(event) => setTargetAccel(event.target.value)}>
-                <option value="cuda">CUDA</option>
-                <option value="vulkan">Vulkan</option>
-                <option value="metal">Metal</option>
-                <option value="cpu">CPU</option>
-              </select>
-            </Field>
-            {targetAccel === "cuda" && (
-              <Field label="CUDA">
-                <select value={targetCuda} onChange={(event) => setTargetCuda(event.target.value)}>
-                  <option value="cu12">CUDA 12</option>
-                  <option value="cu13">CUDA 13</option>
-                </select>
-              </Field>
-            )}
-          </div>
-          <div className="targetSummary">
-            {targetParts(defaultTarget).map((part) => <span key={part}>{part}</span>)}
-          </div>
-          <p className="helperText">Used for manual binary sorting and tray auto-install asset selection.</p>
-        </Panel>
-        <Panel>
-          <h2>Storage</h2>
-          <Metric label="Config" value="AppData/Roaming/LlamaDeck/config.json" />
-          <Metric label="Builds" value="AppData/Roaming/LlamaDeck/builds" />
-          <Metric label="Downloads" value="AppData/Roaming/LlamaDeck/downloads" />
-          <p className="helperText">Model scans store paths only. GGUF files are not copied into app storage.</p>
-        </Panel>
-        <Panel>
-          <h2>Backup</h2>
-          <p className="helperText">Export/import saves presets, build references, model folders, and release sources. It does not copy downloaded builds or GGUF files.</p>
-          <div className="row">
-            <button onClick={exportConfig}>Export config</button>
-            <button onClick={importConfig}>Import config</button>
-          </div>
-          {backupStatus && <p className="helperText">{backupStatus}</p>}
-        </Panel>
-        <Panel>
-          <h2>About</h2>
-          <Metric label="App" value={`LlamaDeck ${appVersion}`} />
-          <Metric label="Runtime manager" value="llama.cpp builds, models, presets" />
-        </Panel>
-      </div>
+          )}
+        </div>
+        <div className="targetSummary">
+          {targetParts(defaultTarget).map((part) => <span key={part}>{part}</span>)}
+        </div>
+      </SettingsSection>
+
+      <SettingsSection title="Storage" description="LlamaDeck keeps config and downloaded builds here. Model folders are referenced by path. GGUF files stay where they are.">
+        <StoragePathRow label="Config" path={storagePaths.configFile} onOpen={() => api.openStoragePath("config")} />
+        <StoragePathRow label="Builds" path={storagePaths.buildsDir} onOpen={() => api.openStoragePath("builds")} />
+        <StoragePathRow label="Downloads" path={storagePaths.downloadsDir} onOpen={() => api.openStoragePath("downloads")} />
+      </SettingsSection>
+
+      <SettingsSection title="Backup" description="Export or import presets, build paths, model folders, and release sources. Does not include downloaded binaries or model files.">
+        <div className="row">
+          <button onClick={exportConfig}>Export config</button>
+          <button onClick={importConfig}>Import config</button>
+        </div>
+        {backupStatus && <p className="helperText">{backupStatus}</p>}
+      </SettingsSection>
+
+      <SettingsSection title="About">
+        <Metric label="App" value={`LlamaDeck v${appVersion}`} />
+        <p className="helperText aboutCredit">
+          Made by{" "}
+          <button className="textLink" type="button" onClick={() => api.openExternal("https://pranavkarthik.com")}>
+            Pranav
+          </button>
+          .
+        </p>
+      </SettingsSection>
     </section>
+  );
+}
+
+function SettingsSection(props: { title: string; description?: string; children: React.ReactNode }): React.ReactElement {
+  return (
+    <section className="settingsSection">
+      <div className="settingsSectionHead">
+        <h2>{props.title}</h2>
+        {props.description && <p className="helperText">{props.description}</p>}
+      </div>
+      <div className="settingsSectionBody">{props.children}</div>
+    </section>
+  );
+}
+
+function StatsPanel({ snapshot }: { snapshot: AppSnapshot }): React.ReactElement {
+  const { activeRun, telemetry } = snapshot;
+  const gpuUnavailable = telemetry.gpuName.toLowerCase().includes("unavailable");
+
+  return (
+    <Panel className="statsPanel">
+      <h2 className="statsTitle">Live stats</h2>
+      <Metric label="Session" value={runStatusLabel(activeRun.status)} />
+      {activeRun.exitCode !== undefined && activeRun.status === "exited" && (
+        <Metric label="Exit code" value={String(activeRun.exitCode)} />
+      )}
+      <Metric label="GPU" value={telemetry.gpuName} />
+      <Metric label="GPU load" value={telemetry.gpuUsage} />
+      <Metric label="VRAM" value={telemetry.vramUsage} />
+      {gpuUnavailable && (
+        <p className="helperText statsHint">Install NVIDIA drivers and ensure nvidia-smi is on your PATH for GPU telemetry.</p>
+      )}
+    </Panel>
+  );
+}
+
+function BuildPolicyBadge({ policy }: { policy: LlamaBuild["updatePolicy"] }): React.ReactElement {
+  if (policy === "managed-main") {
+    return (
+      <div className="policyBadge main">
+        <span className="policyTag">Main</span>
+        <span className="policyText">LlamaDeck manages this build. Updates replace Main only.</span>
+      </div>
+    );
+  }
+  return (
+    <div className="policyBadge pinned">
+      <span className="policyTag">Pinned</span>
+      <span className="policyText">You manage this build. Updates never change it.</span>
+    </div>
   );
 }
 
@@ -676,6 +802,26 @@ function ArgRow({ arg, onChange, onDelete }: { arg: PresetArg; onChange: (arg: P
   );
 }
 
+function StoragePathRow(props: { label: string; path: string; onOpen: () => void }): React.ReactElement {
+  return (
+    <div className="storagePathRow">
+      <div className="storagePathMeta">
+        <span>{props.label}</span>
+        <strong title={props.path}>{formatStoragePath(props.path)}</strong>
+      </div>
+      <button className="iconButton" type="button" title={`Open ${props.label.toLowerCase()} folder`} onClick={props.onOpen}>
+        <FolderOpen size={15} />
+      </button>
+    </div>
+  );
+}
+
+function formatStoragePath(fullPath: string): string {
+  const parts = fullPath.split(/[/\\]/).filter(Boolean);
+  if (parts.length <= 2) return fullPath;
+  return `…/${parts.slice(-2).join("/")}`;
+}
+
 function Metric({ label, value }: { label: string; value: string }): React.ReactElement {
   return <div className="metric"><span>{label}</span><strong>{value}</strong></div>;
 }
@@ -692,7 +838,7 @@ function newBuild(directory = ""): LlamaBuild {
 }
 
 function newPreset(): LaunchPreset {
-  return { id: crypto.randomUUID(), name: "New preset", runtime: "server", args: [newArg()] };
+  return { id: crypto.randomUUID(), name: "New preset", args: [newArg()] };
 }
 
 function newArg(): PresetArg {
@@ -747,8 +893,11 @@ function sortBuilds(builds: LlamaBuild[]): LlamaBuild[] {
 }
 
 function buildLabel(build: LlamaBuild): string {
-  const version = build.version ? ` ${shortVersion(build.version)}` : "";
-  return build.updatePolicy === "managed-main" ? `Main${version}` : `${build.name}${version ? ` (${shortVersion(build.version!)})` : ""}`;
+  const version = build.version ? shortVersion(build.version) : "";
+  if (build.updatePolicy === "managed-main") {
+    return version ? `Main (${version})` : "Main";
+  }
+  return version ? `${build.name} (${version})` : build.name;
 }
 
 function shortVersion(version: string): string {
@@ -792,14 +941,34 @@ function titleCase(value: string): string {
   return value ? `${value[0].toUpperCase()}${value.slice(1)}` : value;
 }
 
-function pathsForBuildDirectory(directory: string): Pick<LlamaBuild, "directory" | "serverPath" | "cliPath"> {
+function runStatusLabel(status: string): string {
+  switch (status) {
+    case "running": return "Running";
+    case "starting": return "Starting…";
+    case "stopped": return "Idle";
+    case "exited": return "Exited";
+    case "failed": return "Failed";
+    default: return titleCase(status);
+  }
+}
+
+function appUpdateLabel(info: AppUpdateInfo): string {
+  switch (info.state) {
+    case "checking": return "Checking…";
+    case "available": return info.version ? `v${info.version} available` : "Update available";
+    case "downloading": return info.progress !== undefined ? `Downloading… ${info.progress}%` : "Downloading…";
+    case "ready": return info.version ? `v${info.version} ready` : "Ready to install";
+    case "error": return "Check failed";
+    default: return info.message ?? "Up to date";
+  }
+}
+
+function pathsForBuildDirectory(directory: string): Pick<LlamaBuild, "directory" | "serverPath"> {
   const sep = directory.includes("\\") ? "\\" : "/";
   const serverExe = navigator.userAgent.includes("Windows") ? "llama-server.exe" : "llama-server";
-  const cliExe = navigator.userAgent.includes("Windows") ? "llama-cli.exe" : "llama-cli";
   return {
     directory,
-    serverPath: directory ? `${directory}${sep}${serverExe}` : undefined,
-    cliPath: directory ? `${directory}${sep}${cliExe}` : undefined
+    serverPath: directory ? `${directory}${sep}${serverExe}` : undefined
   };
 }
 
@@ -807,10 +976,93 @@ function folderName(directory: string): string {
   return directory.split(/[\\/]/).filter(Boolean).pop() || "Local llama.cpp";
 }
 
-function createBrowserPreviewApi(): Window["llamaDeck"] {
-  let previewConfig = emptySnapshot.config;
+function createPreviewSnapshot(): AppSnapshot {
+  const presetId = "preview-preset";
+  const mainBuildId = "preview-main";
+  const modelId = "preview-model";
+  const preset: LaunchPreset = {
+    id: presetId,
+    name: "Default server",
+    args: [
+      { id: "a1", enabled: true, label: "Host", value: "--host 127.0.0.1" },
+      { id: "a2", enabled: true, label: "Port", value: "--port 8080" },
+      { id: "a3", enabled: true, label: "Context", value: "-c 8192" },
+      { id: "a4", enabled: true, label: "GPU layers", value: "-ngl 999" },
+      { id: "a5", enabled: true, label: "Flash attention", value: "-fa" }
+    ]
+  };
+  const builds: LlamaBuild[] = [
+    {
+      id: mainBuildId,
+      name: "Main",
+      version: "b4897",
+      source: "downloaded",
+      updatePolicy: "managed-main",
+      accelerator: "cuda",
+      directory: "C:\\Users\\You\\AppData\\Roaming\\LlamaDeck\\builds\\main",
+      serverPath: "C:\\Users\\You\\AppData\\Roaming\\LlamaDeck\\builds\\main\\llama-server.exe"
+    },
+    {
+      id: "preview-pinned",
+      name: "Custom CUDA build",
+      version: "b4500",
+      source: "manual",
+      updatePolicy: "pinned",
+      accelerator: "cuda",
+      directory: "D:\\Tools\\llama-cpp",
+      serverPath: "D:\\Tools\\llama-cpp\\llama-server.exe"
+    }
+  ];
+  const models = [
+    {
+      id: modelId,
+      name: "Llama-3.1-8B",
+      path: "D:\\Models\\llama-3.1-8b.Q4_K_M.gguf",
+      folderPath: "D:\\Models",
+      filename: "llama-3.1-8b.Q4_K_M.gguf",
+      sizeBytes: 4_920_000_000,
+      quant: "Q4_K_M"
+    }
+  ];
   return {
-    getSnapshot: async () => emptySnapshot,
+    config: {
+      builds,
+      modelFolders: [{ id: "f1", path: "D:\\Models", enabled: true }],
+      models,
+      presets: [preset],
+      releaseSources: [
+        {
+          id: "llamacpp",
+          name: "llama.cpp official",
+          kind: "github",
+          url: "https://api.github.com/repos/ggml-org/llama.cpp/releases"
+        }
+      ],
+      defaultBuildTarget: "win cuda cu12",
+      autoInstallMainUpdates: false,
+      selectedBuildId: mainBuildId,
+      selectedModelId: modelId,
+      selectedPresetId: presetId
+    },
+    activeRun: { id: "none", status: "stopped", command: "" },
+    telemetry: { gpuName: "NVIDIA GeForce RTX 4070", gpuUsage: "12%", vramUsage: "6240 / 12288 MB" },
+    runLogs: [],
+    activityLogs: ["[10:32:01 AM] Main is current at b4897.\n"],
+    storagePaths: {
+      userData: "C:\\Users\\You\\AppData\\Roaming\\LlamaDeck",
+      configFile: "C:\\Users\\You\\AppData\\Roaming\\LlamaDeck\\config.json",
+      buildsDir: "C:\\Users\\You\\AppData\\Roaming\\LlamaDeck\\builds",
+      downloadsDir: "C:\\Users\\You\\AppData\\Roaming\\LlamaDeck\\downloads"
+    },
+    platform: { os: "win32", defaultAccelerator: "cuda", defaultAssetSearch: "win cuda cu12" }
+  };
+}
+
+function createBrowserPreviewApi(): Window["llamaDeck"] {
+  let previewConfig = createPreviewSnapshot().config;
+  const previewSnapshot = createPreviewSnapshot();
+  return {
+    getSnapshot: async () => ({ ...previewSnapshot, config: previewConfig }),
     saveConfig: async (config) => {
       previewConfig = config;
       return previewConfig;
@@ -821,9 +1073,12 @@ function createBrowserPreviewApi(): Window["llamaDeck"] {
       const build = previewConfig.builds.find((item) => item.id === buildId);
       const model = previewConfig.models.find((item) => item.id === modelId);
       const preset = previewConfig.presets.find((item) => item.id === presetId);
-      const exe = preset?.runtime === "cli" ? "llama-cli" : "llama-server";
-      const args = [model ? `-m \"${model.path}\"` : "", ...(preset?.args.filter((arg) => arg.enabled).map((arg) => arg.value) ?? [])].filter(Boolean);
-      return `"${build?.directory ? `${build.directory}/${exe}` : exe}" ${args.join(" ")}`.trim();
+      const exe = build?.serverPath ?? "llama-server.exe";
+      const args = [
+        model ? `-m "${model.path}"` : "",
+        ...(preset?.args.filter((arg) => arg.enabled).map((arg) => arg.value) ?? [])
+      ].filter(Boolean);
+      return `"${exe}" ${args.join(" ")}`.trim();
     },
     copyText: async (text) => navigator.clipboard?.writeText(text),
     startRun: async (_buildId, _modelId, _presetId) => ({ id: "preview", status: "running", command: "Preview mode" }),
@@ -831,13 +1086,21 @@ function createBrowserPreviewApi(): Window["llamaDeck"] {
     getReleases: async () => [],
     downloadBuild: async () => previewConfig,
     checkMainUpdate: async () => previewConfig,
+    getAppVersion: async () => "0.1.0",
+    getAppUpdateStatus: async () => ({ state: "idle", message: "Updates are checked in installed builds only." }),
+    checkAppUpdate: async () => ({ state: "idle", message: "Updates are checked in installed builds only." }),
+    downloadAppUpdate: async () => ({ state: "idle" }),
+    installAppUpdate: async () => undefined,
     openExternal: async (url) => {
       window.open(url, "_blank", "noopener,noreferrer");
     },
+    openStoragePath: async () => undefined,
     exportConfig: async () => undefined,
     importConfig: async () => undefined,
-    onLog: () => () => undefined,
-    onRunChanged: () => () => undefined
+    onRunLog: () => () => undefined,
+    onActivityLog: () => () => undefined,
+    onRunChanged: () => () => undefined,
+    onAppUpdateChanged: () => () => undefined
   };
 }
 

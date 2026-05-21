@@ -8,8 +8,7 @@ const configPath = () => path.join(app.getPath("userData"), "config.json");
 
 const defaultPreset = (): LaunchPreset => ({
   id: nanoid(),
-  name: "Server: OpenAI compatible",
-  runtime: "server",
+  name: "Default server",
   args: [
     { id: nanoid(), enabled: true, label: "Host", value: "--host 127.0.0.1" },
     { id: nanoid(), enabled: true, label: "Port", value: "--port 8080" },
@@ -63,6 +62,20 @@ export async function saveConfig(config: AppConfig): Promise<AppConfig> {
 
 export function appDataPath(...parts: string[]): string {
   return path.join(app.getPath("userData"), ...parts);
+}
+
+export function getStoragePaths(): {
+  userData: string;
+  configFile: string;
+  buildsDir: string;
+  downloadsDir: string;
+} {
+  return {
+    userData: app.getPath("userData"),
+    configFile: configPath(),
+    buildsDir: appDataPath("builds"),
+    downloadsDir: appDataPath("downloads")
+  };
 }
 
 function defaultBuildTarget(): string {

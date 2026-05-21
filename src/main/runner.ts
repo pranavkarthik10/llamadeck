@@ -17,7 +17,7 @@ export class Runner {
     const build = requireItem(config.builds.find((item) => item.id === buildId), "build");
     const preset = requireItem(config.presets.find((item) => item.id === presetId), "preset");
     const model = modelId ? config.models.find((item) => item.id === modelId) : undefined;
-    const executable = resolveExecutable(build, preset.runtime);
+    const executable = resolveExecutable(build);
     const args = model ? [`-m "${model.path}"`] : [];
     args.push(...preset.args.filter((arg) => arg.enabled && arg.value.trim()).map((arg) => arg.value.trim()));
     return `"${executable}" ${args.join(" ")}`.trim();
@@ -32,7 +32,7 @@ export class Runner {
     const build = requireItem(config.builds.find((item) => item.id === buildId), "build");
     const preset = requireItem(config.presets.find((item) => item.id === presetId), "preset");
     const model = modelId ? config.models.find((item) => item.id === modelId) : undefined;
-    const executable = resolveExecutable(build, preset.runtime);
+    const executable = resolveExecutable(build);
     const args = buildArgs(model, preset.args);
     if (!fs.existsSync(executable)) {
       this.session = {
@@ -112,9 +112,8 @@ function quoteArg(arg: string): string {
   return /\s/.test(arg) ? `"${arg}"` : arg;
 }
 
-function resolveExecutable(build: LlamaBuild, runtime: "server" | "cli"): string {
-  if (runtime === "server") return build.serverPath || path.join(build.directory, process.platform === "win32" ? "llama-server.exe" : "llama-server");
-  return build.cliPath || path.join(build.directory, process.platform === "win32" ? "llama-cli.exe" : "llama-cli");
+function resolveExecutable(build: LlamaBuild): string {
+  return build.serverPath || path.join(build.directory, process.platform === "win32" ? "llama-server.exe" : "llama-server");
 }
 
 function requireItem<T>(item: T | undefined, name: string): T {
@@ -123,7 +122,7 @@ function requireItem<T>(item: T | undefined, name: string): T {
 }
 
 function emitLog(line: string): void {
-  BrowserWindow.getAllWindows().forEach((window) => window.webContents.send("log", line));
+  BrowserWindow.getAllWindows().forEach((window) => window.webContents.send("run-log", line));
 }
 
 function emitRun(run: RunSession): void {

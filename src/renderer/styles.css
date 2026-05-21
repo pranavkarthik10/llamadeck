@@ -130,8 +130,28 @@ h2 {
 
 .runGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 310px;
+  grid-template-columns: minmax(0, 1fr) 280px;
   gap: 18px;
+  align-items: start;
+}
+
+.runMain {
+  min-width: 0;
+}
+
+.statsPanel {
+  align-self: start;
+  height: fit-content;
+}
+
+.statsPanel .statsTitle {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.statsHint {
+  margin-top: 8px;
+  margin-bottom: 0;
 }
 
 .split {
@@ -326,6 +346,98 @@ tr.selected td {
   margin-bottom: 18px;
 }
 
+.settingsPage {
+  max-width: 720px;
+}
+
+.settingsSection {
+  border-top: 1px solid #42403b;
+  padding: 20px 0;
+}
+
+.settingsSection:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.settingsSectionHead h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.settingsSectionHead .helperText {
+  margin-bottom: 12px;
+  line-height: 1.45;
+}
+
+.settingsSectionBody .metric:first-of-type {
+  border-top: 0;
+}
+
+.settingsSectionBody .metric {
+  padding: 10px 0;
+}
+
+.policyBadge {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid #42403b;
+  background: #252421;
+}
+
+.policyTag {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-radius: 999px;
+  padding: 3px 8px;
+}
+
+.policyBadge.main .policyTag {
+  background: #4a402a;
+  color: #f0b84b;
+}
+
+.policyBadge.pinned .policyTag {
+  background: #33312d;
+  color: #c8c2b8;
+}
+
+.policyText {
+  color: #aaa49a;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.textLink {
+  background: transparent;
+  border: 0;
+  color: #f0b84b;
+  padding: 0;
+  min-height: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.textLink:hover {
+  background: transparent;
+  color: #ffd56a;
+}
+
+.aboutCredit {
+  margin-top: 8px;
+}
+
+.emptyHint {
+  margin-top: 12px;
+}
+
 .downloadPanel {
   padding: 14px 18px;
 }
@@ -374,15 +486,125 @@ tr.selected td {
   font-size: 12px;
 }
 
-.targetBox {
+.targetInline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 8px 10px;
   border: 1px solid #42403b;
   border-radius: 6px;
-  padding: 12px;
-  margin-bottom: 14px;
+  background: #252421;
 }
 
-.targetBox h2 {
-  margin-top: 0;
+.targetInlineLabel {
+  color: #aaa49a;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  flex: 0 0 auto;
+}
+
+.targetSummary.compact {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.targetSummary.compact span {
+  font-size: 11px;
+  padding: 2px 7px;
+}
+
+.settingsFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  margin-bottom: 12px;
+}
+
+.settingsFact {
+  display: grid;
+  gap: 2px;
+}
+
+.settingsFact span {
+  color: #aaa49a;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.settingsFact strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.settingsStatus {
+  margin: 0 0 12px;
+}
+
+.storagePathRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid #42403b;
+}
+
+.storagePathRow:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.storagePathMeta {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.storagePathMeta span {
+  color: #aaa49a;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.storagePathMeta strong {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activityLogBox {
+  margin-top: 14px;
+  border-top: 1px solid #42403b;
+  padding-top: 12px;
+}
+
+.activityLogBox summary {
+  cursor: pointer;
+  color: #aaa49a;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.activityLog {
+  max-height: 140px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  background: #1f1e1b;
+  border: 1px solid #42403b;
+  border-radius: 6px;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 11px;
+  white-space: pre-wrap;
+  color: #c8c2b8;
 }
 
 .targetGrid {

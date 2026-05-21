@@ -5,9 +5,10 @@ import path from "node:path";
 import { detectPlatformDefaults, downloadAndInstallBuild } from "./builds";
 import { scanModelFolders } from "./models";
 import { getReleases } from "./releases";
+import { initAppUpdater } from "./appUpdater";
 import { checkAndInstallMainUpdate, MAIN_UPDATE_CHECK_INTERVAL_MS } from "./mainUpdater";
 import { Runner } from "./runner";
-import { loadConfig, saveConfig } from "./store";
+import { loadConfig, saveConfig, getStoragePaths } from "./store";
 import { readTelemetry } from "./telemetry";
 import type { AppConfig } from "../shared/types";
 
@@ -18,7 +19,8 @@ let isQuitting = false;
 let mainUpdateTimer: NodeJS.Timeout | undefined;
 let mainUpdateCheckInFlight = false;
 const runner = new Runner();
-const logs: string[] = [];
+const runLogs: string[] = [];
+const activityLogs: string[] = [];
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -81,21 +83,21 @@ function createTray(): void {
   tray.on("click", () => mainWindow?.show());
 }
 
-function logLine(line: string): void {
+function activityLine(line: string): void {
   const entry = `[${new Date().toLocaleTimeString()}] ${line}\n`;
-  logs.push(entry);
-  if (logs.length > 400) logs.splice(0, logs.length - 400);
-  mainWindow?.webContents.send("log", entry);
+  activityLogs.push(entry);
+  if (activityLogs.length > 200) activityLogs.splice(0, activityLogs.length - 200);
+  mainWindow?.webContents.send("activity-log", entry);
 }
 
 async function runMainUpdateCheck(reason: "manual" | "scheduled"): Promise<AppConfig> {
   if (mainUpdateCheckInFlight) return config;
   mainUpdateCheckInFlight = true;
   try {
-    logLine(`Checking Main build updates (${reason})...`);
+    activityLine(`Checking Main build (${reason})…`);
     config = await checkAndInstallMainUpdate(config);
     await saveConfig(config);
-    if (config.lastMainUpdateStatus) logLine(config.lastMainUpdateStatus);
+    if (config.lastMainUpdateStatus) activityLine(config.lastMainUpdateStatus);
     return config;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -106,7 +108,7 @@ async function runMainUpdateCheck(reason: "manual" | "scheduled"): Promise<AppCo
       lastMainUpdateStatus: status
     };
     await saveConfig(config);
-    logLine(status);
+    activityLine(status);
     return config;
   } finally {
     mainUpdateCheckInFlight = false;
@@ -118,10 +120,6 @@ function scheduleMainUpdateChecks(): void {
   mainUpdateTimer = setInterval(() => {
     if (config.autoInstallMainUpdates) void runMainUpdateCheck("scheduled");
   }, MAIN_UPDATE_CHECK_INTERVAL_MS);
-
-  if (config.autoInstallMainUpdates) {
-    void runMainUpdateCheck("scheduled");
-  }
 }
 
 function appIconPath(): string {
@@ -135,7 +133,9 @@ function wireIpc(): void {
     config,
     activeRun: runner.activeRun,
     telemetry: await readTelemetry(),
-    logs,
+    runLogs,
+    activityLogs,
+    storagePaths: getStoragePaths(),
     platform: detectPlatformDefaults()
   }));
 
@@ -178,6 +178,17 @@ function wireIpc(): void {
   ipcMain.handle("open-external", async (_event, url: string) => {
     await shell.openExternal(url);
   });
+  ipcMain.handle("open-storage-path", async (_event, kind: "config" | "builds" | "downloads") => {
+    const paths = getStoragePaths();
+    if (kind === "config") {
+      await fs.mkdir(path.dirname(paths.configFile), { recursive: true });
+      shell.showItemInFolder(paths.configFile);
+      return;
+    }
+    const dir = kind === "builds" ? paths.buildsDir : paths.downloadsDir;
+    await fs.mkdir(dir, { recursive: true });
+    await shell.openPath(dir);
+  });
   ipcMain.handle("export-config", async () => {
     const result = await dialog.showSaveDialog({
       defaultPath: "llamadeck-config.json",
@@ -204,6 +215,7 @@ app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   config = await loadConfig();
   wireIpc();
+  initAppUpdater(() => mainWindow);
   createWindow();
   createTray();
   scheduleMainUpdateChecks();

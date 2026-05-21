@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { AppConfig, LlamaDeckApi, RunSession } from "../shared/types";
+import type { AppConfig, AppUpdateInfo, LlamaDeckApi, RunSession } from "../shared/types";
 
 const api: LlamaDeckApi = {
   getSnapshot: () => ipcRenderer.invoke("get-snapshot"),
@@ -13,18 +13,34 @@ const api: LlamaDeckApi = {
   getReleases: (sourceId) => ipcRenderer.invoke("get-releases", sourceId),
   downloadBuild: (release, assetName, deleteOlder) => ipcRenderer.invoke("download-build", release, assetName, deleteOlder),
   checkMainUpdate: () => ipcRenderer.invoke("check-main-update"),
+  getAppVersion: () => ipcRenderer.invoke("get-app-version"),
+  getAppUpdateStatus: () => ipcRenderer.invoke("get-app-update-status"),
+  checkAppUpdate: () => ipcRenderer.invoke("check-app-update"),
+  downloadAppUpdate: () => ipcRenderer.invoke("download-app-update"),
+  installAppUpdate: () => ipcRenderer.invoke("install-app-update"),
   openExternal: (url) => ipcRenderer.invoke("open-external", url),
+  openStoragePath: (kind) => ipcRenderer.invoke("open-storage-path", kind),
   exportConfig: () => ipcRenderer.invoke("export-config"),
   importConfig: () => ipcRenderer.invoke("import-config"),
-  onLog: (callback) => {
+  onRunLog: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, line: string) => callback(line);
-    ipcRenderer.on("log", listener);
-    return () => ipcRenderer.off("log", listener);
+    ipcRenderer.on("run-log", listener);
+    return () => ipcRenderer.off("run-log", listener);
+  },
+  onActivityLog: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, line: string) => callback(line);
+    ipcRenderer.on("activity-log", listener);
+    return () => ipcRenderer.off("activity-log", listener);
   },
   onRunChanged: (callback: (run: RunSession) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, run: RunSession) => callback(run);
     ipcRenderer.on("run-changed", listener);
     return () => ipcRenderer.off("run-changed", listener);
+  },
+  onAppUpdateChanged: (callback: (info: AppUpdateInfo) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, info: AppUpdateInfo) => callback(info);
+    ipcRenderer.on("app-update-changed", listener);
+    return () => ipcRenderer.off("app-update-changed", listener);
   }
 };
 
